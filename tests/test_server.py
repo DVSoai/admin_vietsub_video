@@ -173,6 +173,11 @@ def test_job_dung_o_cong_duyet_roi_xong(tmp_path):
     assert r.json()["state"] == "queued"
     assert api.runner.run_once()
     j = c.get(f"/api/jobs/{job['id']}").json()
+    assert j["state"] == "waiting" and j["gate_node"] == "gate2"            # cổng 2: duyệt khung hình
+    assert not any(x[0] == "render" for x in eng.calls)
+    c.post(f"/api/jobs/{job['id']}/approve", json={}, headers=H)
+    assert api.runner.run_once()
+    j = c.get(f"/api/jobs/{job['id']}").json()
     assert j["state"] == "done" and j["vars"]["out"].endswith(".vietsub.mp4")
     assert any(e["kind"] == "approve" for e in j["events"])
     assert c.post(f"/api/jobs/{job['id']}/approve", json={}, headers=H).status_code == 409   # duyệt lại: không được
@@ -249,6 +254,107 @@ def test_sai_tham_so_khong_thu_lai(tmp_path):
     c.post("/api/jobs", json={"link": "https://b23.tv/abc"}, headers=H)
     api.runner.run_once()
     assert [x[0] for x in eng.calls].count("download") == 1
+
+
+# ---------------------------------------------------------------- dò logo, ảnh xem thử, mẫu theo bộ phim
+def preview_responses(tmp_path, regions=None):
+    shots = tmp_path / "shots"
+    shots.mkdir(exist_ok=True)
+    for k in ("raw", "before", "after"):
+        (shots / f"{k}_1.jpg").write_bytes(b"\xff\xd8\xff\xe0JPGDATA")
+    resp = ok_responses()
+    resp["detect-logo"] = {"regions": regions if regions is not None else
+                           [{"x_pct": 78, "y_pct": 1, "w_pct": 20, "h_pct": 10, "start": 0, "end": 0, "score": 0.1}],
+                           "frames": 36, "note": ""}
+    resp["preview"] = {"frames": [{"at": 30, **{k: str(shots / f"{k}_1.jpg") for k in ("raw", "before", "after")}}],
+                       "width": 1920, "height": 1080, "duration": 120,
+                       "applied": {"cover": {"mode": "blur"}, "regions": 1, "logo": {"path": ""}}}
+    return resp
+
+
+def run_to_frame_gate(c, api, series="Quy Bach"):
+    job = c.post("/api/jobs", json={"link": "https://b23.tv/abc", "series": series}, headers=H).json()
+    api.runner.run_once()                                               # dừng ở duyệt phụ đề
+    c.post(f"/api/jobs/{job['id']}/approve", json={}, headers=H)
+    api.runner.run_once()                                               # dò logo + xem thử -> dừng ở duyệt khung hình
+    return job["id"]
+
+
+def test_kiem_tra_khung_hinh_gui_anh_telegram_va_luu_mau(tmp_path):
+    sent = []
+
+    def http(url, body, headers):
+        sent.append((url, headers.get("Content-Type", ""), body))
+        return 200, '{"ok":true}'
+
+    c, api, eng = make(tmp_path, preview_responses(tmp_path), env={"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_IDS": "111"},
+                       http=http)
+    login_admin(c)
+    hook = api.db.one("SELECT * FROM hooks WHERE event='gate.waiting'")
+    api.db.update("hooks", hook["id"], enabled=1)
+    jid = run_to_frame_gate(c, api)
+    j = c.get(f"/api/jobs/{jid}").json()
+    assert j["state"] == "waiting" and j["gate_node"] == "gate2"
+    ov = j["vars"]["render_overrides"]
+    assert ov["regions"][0]["x_pct"] == 78 and ov["regions"][0]["mode"] == "blur" and ov["cover"]["mode"] == "blur"
+    import time as _t
+    for _ in range(60):
+        if any("sendPhoto" in u for u, _, _ in sent) and sum("sendMessage" in u for u, _, _ in sent) >= 2:
+            break
+        _t.sleep(0.05)
+    photos = [s for s in sent if "sendPhoto" in s[0]]
+    assert photos and photos[0][1].startswith("multipart/form-data") and b"JPGDATA" in photos[0][2]
+    buttons = [b["reply_markup"]["inline_keyboard"][0][1]["text"]
+               for u, _, b in sent if "sendMessage" in u and isinstance(b, dict) and "reply_markup" in b]
+    assert buttons and "Sửa vùng" in buttons[-1]
+    c.post(f"/api/jobs/{jid}/approve", json={}, headers=H)
+    api.runner.run_once()
+    assert api.db.job(jid)["state"] == "done"
+    render_args = [a for cmd, a in eng.calls if cmd == "render"][-1]
+    assert "--overrides" in render_args
+    assert api.db.preset("Quy Bach")["regions"][0]["x_pct"] == 78           # lưu mẫu cho bộ phim
+    # tập sau cùng bộ: dùng mẫu, không dò logo lại
+    n_detect = sum(1 for cmd, _ in eng.calls if cmd == "detect-logo")
+    jid2 = run_to_frame_gate(c, api)
+    assert sum(1 for cmd, _ in eng.calls if cmd == "detect-logo") == n_detect
+    assert api.db.job(jid2)["vars"]["logo_detect"]["from_preset"] is True
+
+
+def test_sua_vung_tao_lai_anh_va_xem_anh(tmp_path):
+    c, api, eng = make(tmp_path, preview_responses(tmp_path, regions=[]))
+    login_admin(c)
+    jid = run_to_frame_gate(c, api, series="")
+    r = c.get(f"/api/jobs/{jid}/preview/0/after")
+    assert r.status_code == 200 and r.content.startswith(b"\xff\xd8")
+    assert c.get(f"/api/jobs/{jid}/preview/0/khac").status_code == 404
+    assert c.get(f"/api/jobs/{jid}/preview/5/after").status_code == 404
+    ov = {"cover": {"mode": "erase", "y_pct": 85, "h_pct": 10},
+          "regions": [{"x_pct": 2, "y_pct": 2, "w_pct": 15, "h_pct": 8, "mode": "blur"}],
+          "logo": {"path": "D:/kenh/logo.png", "pos": "tl", "size": 10}}
+    r = c.put(f"/api/jobs/{jid}/overrides", json={"overrides": ov}, headers=H)
+    assert r.status_code == 200 and r.json()["vars"]["render_overrides"]["regions"][0]["w_pct"] == 15
+    n_prev = sum(1 for cmd, _ in eng.calls if cmd == "preview")
+    r = c.post(f"/api/jobs/{jid}/preview", headers=H)
+    assert r.status_code == 200 and r.json()["state"] == "waiting"           # vẫn chờ duyệt
+    prev_args = [a for cmd, a in eng.calls if cmd == "preview"][-1]
+    assert sum(1 for cmd, _ in eng.calls if cmd == "preview") == n_prev + 1 and "--overrides" in prev_args
+    bad = c.put(f"/api/jobs/{jid}/overrides", json={"overrides": {"regions": [{"x_pct": 1, "y_pct": 1, "w_pct": 5,
+                                                                              "h_pct": 5, "mode": "nuke"}]}}, headers=H)
+    assert bad.status_code == 400
+    bad = c.put(f"/api/jobs/{jid}/overrides", json={"overrides": {"logo": {"path": "C:/x/virus.exe"}}}, headers=H)
+    assert bad.status_code == 400
+
+
+def test_member_khong_sua_mau_bo_phim(tmp_path):
+    c, api, _ = make(tmp_path)
+    login_admin(c)
+    assert c.put("/api/series-presets/Quy%20Bach", json={"overrides": {"cover": {"mode": "blur"}}}, headers=H).status_code == 200
+    assert c.get("/api/series-presets").json()[0]["series"] == "Quy Bach"
+    c.post("/api/users", json={"username": "ban", "password": "matkhau456"}, headers=H)
+    c.post("/api/auth/logout", headers=H)
+    c.post("/api/auth/login", json={"username": "ban", "password": "matkhau456"}, headers=H)
+    assert c.put("/api/series-presets/Quy%20Bach", json={"overrides": {}}, headers=H).status_code == 403
+    assert c.delete("/api/series-presets/Quy%20Bach", headers=H).status_code == 403
 
 
 # ---------------------------------------------------------------- hook

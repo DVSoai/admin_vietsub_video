@@ -16,6 +16,7 @@ import { usePoll } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { api, type JobFull, type LogLine, type NodeRun } from "@/api";
 import { isAdmin, useUser } from "@/auth";
+import { FramePreview } from "@/components/FramePreview";
 
 const RUN_TEXT: Record<string, string> = {
   done: "Xong", running: "Đang chạy", waiting: "Đang chờ duyệt", failed: "Lỗi", stopped: "Đã dừng",
@@ -121,6 +122,7 @@ export default function JobPage() {
             {!steps.length && <p className="px-4 py-8 text-center text-muted-foreground">{s === "queued" ? "Đang chờ tới lượt chạy…" : "Chưa có bước nào chạy."}</p>}
           </Card>
 
+          <FramePreview job={job} onChanged={reload} editable={!["running", "queued"].includes(s)} />
           {s === "waiting" && <GateCard job={job} busy={busy} onDecide={(ok, note) => act(ok ? "approve" : "reject", { note }, ok ? "Đã duyệt — quy trình chạy tiếp" : "Đã yêu cầu sửa")} />}
           <Logs jobId={job.id} live={s === "running"} />
           <Activity job={job} onPosted={reload} />
@@ -187,6 +189,25 @@ function GateCard({ job, busy, onDecide }: { job: JobFull; busy: boolean; onDeci
   const [note, setNote] = useState("");
   const rep = job.vars.report;
   const gateRun = [...job.runs].reverse().find((r) => r.status === "waiting");
+  const gateNode = job.graph?.nodes.find((n) => n.id === job.gate_node);
+  const frameGate = !!gateNode?.params?.attach_preview;
+  if (frameGate) {
+    return (
+      <Card className="gap-0 overflow-hidden border-2 border-amber-500 py-0" aria-label="Cổng duyệt khung hình">
+        <div className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-5 py-3.5 text-amber-900">
+          <Lock className="size-5" aria-hidden="true" />
+          <div>
+            <div className="font-bold">Cổng duyệt — {gateRun?.node_name || "Duyệt khung hình"}</div>
+            <div className="text-sm">Xem ảnh ở trên: khung đỏ là logo cũ sẽ làm mờ, khung cam là dải che phụ đề gốc. Sai thì bấm “Sửa vùng”.</div>
+          </div>
+        </div>
+        <CardContent className="flex flex-wrap gap-2 p-5">
+          <Button size="lg" className="h-10 bg-emerald-700 hover:bg-emerald-800" disabled={busy} onClick={() => onDecide(true, "")}><Check /> Duyệt · xuất video</Button>
+          <Button size="lg" variant="outline" className="h-10" disabled={busy} onClick={() => onDecide(false, "")}>Tạo lại ảnh &amp; gửi lại Telegram</Button>
+        </CardContent>
+      </Card>
+    );
+  }
   const items = rep?.items || [];
   const checks: [number | string, string, string][] = rep ? [
     [rep.cues ?? "?", rep.count_match === false ? `câu (bản gốc ${rep.src_cues})` : "câu, khớp số câu gốc", rep.count_match === false ? "text-amber-700" : ""],

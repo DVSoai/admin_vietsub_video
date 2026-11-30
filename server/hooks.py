@@ -8,8 +8,10 @@ import hashlib
 import hmac
 import json
 import threading
+import os
 import time
 import urllib.error
+import uuid
 import urllib.request
 
 from .db import Database
@@ -52,6 +54,29 @@ class Notifier:
                 raise RuntimeError(f"Telegram trả {code}: {resp[:200]}")
             last = str(code)
         return last
+
+    def telegram_photos(self, paths: list[str], caption: str = "", chat_ids: list[int] | None = None) -> int:
+        """Gửi ảnh (vd ảnh xem thử trước/sau) — mỗi ảnh một tin, chú thích ở ảnh đầu. Trả về số ảnh đã gửi."""
+        if not self.s.telegram_token:
+            raise RuntimeError("Chưa cài TELEGRAM_BOT_TOKEN trong .env")
+        ids = chat_ids or self.s.telegram_chat_ids
+        url = f"https://api.telegram.org/bot{self.s.telegram_token}/sendPhoto"
+        sent = 0
+        for i, p in enumerate(paths):
+            try:
+                data = open(p, "rb").read()
+            except OSError:
+                continue
+            for cid in ids:
+                fields = {"chat_id": str(cid)}
+                if i == 0 and caption:
+                    fields["caption"] = caption[:1000]
+                body, ctype = _multipart(fields, "photo", os.path.basename(p), data)
+                code, resp = self.http(url, body, {"Content-Type": ctype})
+                if code >= 300:
+                    raise RuntimeError(f"Telegram trả {code} khi gửi ảnh: {resp[:200]}")
+            sent += 1
+        return sent
 
     def webhook(self, url: str, payload: dict) -> str:
         raw = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
@@ -102,10 +127,15 @@ class Notifier:
                 buttons = None
                 if event == "gate.waiting" and cfg.get("buttons", True):
                     node_id = (extra.get("node") or {}).get("id", "")
+                    no_text = "✏ Sửa vùng" if extra.get("images") else "✏ Yêu cầu sửa"
                     buttons = [[{"text": "✅ Duyệt", "callback_data": f"ok:{job['id']}:{node_id}"},
-                                {"text": "✏ Yêu cầu sửa", "callback_data": f"no:{job['id']}:{node_id}"}]]
+                                {"text": no_text, "callback_data": f"no:{job['id']}:{node_id}"}]]
+                images = [p for p in (extra.get("images") or []) if p][:4]
+                if images:
+                    self.telegram_photos(images, cfg.get("photo_caption") or "Ảnh trước (khung đỏ: vùng logo sẽ làm mờ, "
+                                         "khung cam: dải che phụ đề gốc) và ảnh sau khi xử lý")
                 status = self.telegram(text, buttons)
-                detail = text[:300]
+                detail = text[:300] + (f" (+{len(images)} ảnh)" if images else "")
             elif hook["action"] == "webhook":
                 url = render(cfg.get("url") or "", data)
                 if not url:
@@ -125,12 +155,27 @@ class Notifier:
         return ok, detail
 
 
+def _multipart(fields: dict, file_field: str, filename: str, data: bytes) -> tuple[bytes, str]:
+    boundary = "----vietsub" + uuid.uuid4().hex
+    nl = bytes([13, 10])                      # CRLF theo chuan multipart/form-data
+    out = bytearray()
+    for k, v in fields.items():
+        out += f'--{boundary}'.encode() + nl
+        out += f'Content-Disposition: form-data; name="{k}"'.encode() + nl + nl
+        out += str(v).encode("utf-8") + nl
+    out += f'--{boundary}'.encode() + nl
+    out += f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"'.encode("utf-8") + nl
+    out += b"Content-Type: image/jpeg" + nl + nl + data + nl
+    out += f'--{boundary}--'.encode() + nl
+    return bytes(out), f"multipart/form-data; boundary={boundary}"
+
+
 def _post_json(url: str, body, headers: dict) -> tuple[int, str]:
     raw = body if isinstance(body, (bytes, bytearray)) else json.dumps(body, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=raw, method="POST",
                                  headers={"Content-Type": "application/json; charset=utf-8", **headers})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, r.read(2000).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, e.read(2000).decode("utf-8", "replace")

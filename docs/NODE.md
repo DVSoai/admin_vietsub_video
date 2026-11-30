@@ -17,8 +17,11 @@ Mỗi node đọc và ghi `job.vars`, là dữ liệu dùng chung giữa các no
 | `engine.download` — Tải video | `download <link> --out <thư mục phim>` | chất lượng, tải phụ đề có sẵn, cookie trình duyệt, thư mục lưu | `video`, `title`, `film_dir`, `subs[]`, `has_zh` | 2 |
 | `engine.translate` — Dịch | `translate <video> --mode translate\|fix` | chế độ, câu mỗi lô, số luồng, giới hạn rpm, prompt, nghe giọng, chỉ nghe giọng | `src`, `vi`, `cues`, `untranslated` | 1 |
 | `engine.check` — Kiểm tra | `check <vi> --src <zh> --fix-names auto --apply` | bảng tên sai, tự sửa vào file, số câu liệt kê | `report{cues, src_cues, count_match, errors, warnings, names_fixed, items[]}`, `check_rounds` | 0 |
-| `engine.render` — Xuất video | `render <video> <vi> --out <file>` | file ra, ghi đè | `out` | 1 |
+| `engine.detect_logo` — Dò logo | `detect-logo <video>` (bỏ qua nếu có mẫu bộ phim) | dùng mẫu bộ phim, dò lại, cách xử lý logo cũ (blur/erase/box), che phụ đề gốc + vị trí, file logo của bạn + góc + cỡ | `render_overrides{cover, regions[], logo}`, `logo_detect{from_preset, found, note}` | 1 |
+| `engine.preview` — Xem thử khung hình | `preview <video> --sub <vi> --overrides <file> --out <thư mục job>` | chụp ở giây | `preview{frames[{at, raw, before, after}], width, height}`, `preview_rev` | 1 |
+| `engine.render` — Xuất video | `render <video> <vi> --out <file> [--overrides <file>]` | file ra, ghi đè, lưu làm mẫu bộ phim | `out` (và lưu `series_presets`) | 1 |
 
+- File của dashboard cho từng job (overrides.json, ảnh xem thử) nằm ở `<thư mục phim>/.vietsub_admin/job-<id>/`.
 - Thư mục phim mặc định là `MEDIA_DIR/<Bộ phim>`, hoặc `MEDIA_DIR/job-<id>` nếu job không ghi bộ phim.
 - Xuất video không bao giờ ghi đè, trừ khi bật *Ghi đè*: nếu file đã có, bản mới thêm hậu tố `-v2`, `-v3`…
 
@@ -37,7 +40,7 @@ Mỗi node đọc và ghi `job.vars`, là dữ liệu dùng chung giữa các no
 
 | Loại | Tham số | Cổng ra |
 |---|---|---|
-| `gate.approve` | `title`, `message` (mẫu chữ gửi kèm Telegram) | `approved`, `rejected` |
+| `gate.approve` | `title`, `message` (mẫu chữ gửi kèm Telegram), `attach_preview` (gửi kèm ảnh trước/sau của `vars.preview`) | `approved`, `rejected` |
 
 - Lần đầu chạy tới, node phát sự kiện `gate.waiting` (hook Telegram gửi kèm nút) và dừng job.
 - Khi người duyệt bấm:

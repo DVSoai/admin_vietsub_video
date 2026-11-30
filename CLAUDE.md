@@ -60,6 +60,7 @@ All user-facing text, docs, test names and commit messages are in **Vietnamese**
   - API: `GET /api/jobs/{id}/preview/{idx}/{raw|before|after}`, `PUT /api/jobs/{id}/overrides` (validated by `clean_overrides`), `POST /api/jobs/{id}/preview` (re-render stills synchronously), `/api/series-presets`.
   - Telegram photos go through `Notifier.telegram_photos` (multipart).
   - Web: `components/FramePreview.tsx` (before/after viewer + drag-to-edit region editor in % coords).
+- **CapCut ending** (`engine.capcut_pack`, seed `vietsub_capcut()` = default workflow “Vietsub → Gói CapCut”): the user exports in CapCut Pro, so the default flow ends with engine `capcut-pack` then gate `gate3` “Xuất trong CapCut” (approve = done, reject = rebuild pack). “Vietsub xuất MP4 tự động” keeps `engine.render`. `_seed_v3` adds the CapCut workflow to older DBs. Never automate CapCut itself (no project-file writes, no private TTS API).
 - `db.py`: one SQLite file (WAL) guarded by an RLock. JSON columns (`labels`, `vars`, `cursor`, `graph`, `output`, `match`, `config`) are auto (de)serialized.
 - **Web** (`web/src`):
   - Stack: React 19, TS, Vite, Tailwind v4, shadcn/ui (Radix, preset nova), lucide-react, `@xyflow/react` (React Flow v13), react-router (HashRouter).

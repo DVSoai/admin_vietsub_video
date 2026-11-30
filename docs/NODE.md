@@ -19,6 +19,7 @@ Mỗi node đọc và ghi `job.vars`, là dữ liệu dùng chung giữa các no
 | `engine.check` — Kiểm tra | `check <vi> --src <zh> --fix-names auto --apply` | bảng tên sai, tự sửa vào file, số câu liệt kê | `report{cues, src_cues, count_match, errors, warnings, names_fixed, items[]}`, `check_rounds` | 0 |
 | `engine.detect_logo` — Dò logo | `detect-logo <video>` (bỏ qua nếu có mẫu bộ phim) | dùng mẫu bộ phim, dò lại, cách xử lý logo cũ (blur/erase/box), che phụ đề gốc + vị trí, file logo của bạn + góc + cỡ | `render_overrides{cover, regions[], logo}`, `logo_detect{from_preset, found, note}` | 1 |
 | `engine.preview` — Xem thử khung hình | `preview <video> --sub <vi> --overrides <file> --out <thư mục job>` | chụp ở giây | `preview{frames[{at, raw, before, after}], width, height}`, `preview_rev` | 1 |
+| `engine.capcut_pack` — Gói CapCut | `capcut-pack <video> <vi> --out <tên>_capcut --speed S [--no-video] [--overrides] [--bgm] [--voice auto --voice-speed]` | tốc độ video, xuất video đã che, nhạc nền, giọng (`capcut` = Text to speech trong CapCut / `vieneu`), id giọng VieNeu, tốc độ giọng %, thư mục, lưu mẫu bộ phim | `capcut_dir`, `capcut_files` (và lưu `series_presets`) | 1 |
 | `engine.render` — Xuất video | `render <video> <vi> --out <file> [--overrides <file>]` | file ra, ghi đè, lưu làm mẫu bộ phim | `out` (và lưu `series_presets`) | 1 |
 
 - File của dashboard cho từng job (overrides.json, ảnh xem thử) nằm ở `<thư mục phim>/.vietsub_admin/job-<id>/`.

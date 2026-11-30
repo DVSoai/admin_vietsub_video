@@ -12,7 +12,7 @@ from server.engine import EngineError, FakeEngine
 from server.main import create_app
 from server.settings import load_settings
 from server.workflow import validate
-from server.seed import vietsub_basic
+from server.seed import vietsub_basic, vietsub_capcut
 
 H = {"X-Requested-With": "vietsub-admin"}
 
@@ -42,6 +42,10 @@ def ok_responses(check_errors=(0,)):
         "render": {"out": "D:/m/tap1.vietsub.mp4", "size_mb": 12.3},
         "info": {"protocol": 1, "providers": []},
     }
+
+
+def mp4_wf(api):
+    return api.db.one("SELECT id FROM workflows WHERE name='Vietsub xuất MP4 tự động'")["id"]
 
 
 def login_admin(c):
@@ -151,6 +155,7 @@ def test_admin_env_mat_khau_yeu_thi_khong_chay(tmp_path):
 # ---------------------------------------------------------------- quy trình
 def test_quy_trinh_mau_hop_le():
     assert validate(vietsub_basic()) == []
+    assert validate(vietsub_capcut()) == []
     bad = {"nodes": [{"id": "a", "type": "engine.download"}], "edges": [{"from": "a", "port": "nope", "to": "b"}]}
     errs = validate(bad)
     assert any("trigger" in e for e in errs) and any("không tồn tại" in e for e in errs)
@@ -160,7 +165,7 @@ def test_job_dung_o_cong_duyet_roi_xong(tmp_path):
     c, api, eng = make(tmp_path, ok_responses())
     login_admin(c)
     job = c.post("/api/jobs", json={"link": "https://www.bilibili.com/video/BV1ze4s6gEqA", "title": "Quý Bạch 1130",
-                                    "labels": ["tu tiên"], "series": "Quy Bach"}, headers=H).json()
+                                    "labels": ["tu tiên"], "series": "Quy Bach", "workflow_id": mp4_wf(api)}, headers=H).json()
     assert job["state"] == "queued"
     assert api.runner.run_once()
     j = c.get(f"/api/jobs/{job['id']}").json()
@@ -272,8 +277,9 @@ def preview_responses(tmp_path, regions=None):
     return resp
 
 
-def run_to_frame_gate(c, api, series="Quy Bach"):
-    job = c.post("/api/jobs", json={"link": "https://b23.tv/abc", "series": series}, headers=H).json()
+def run_to_frame_gate(c, api, series="Quy Bach", workflow_id=None):
+    job = c.post("/api/jobs", json={"link": "https://b23.tv/abc", "series": series,
+                                    "workflow_id": workflow_id or mp4_wf(api)}, headers=H).json()
     api.runner.run_once()                                               # dừng ở duyệt phụ đề
     c.post(f"/api/jobs/{job['id']}/approve", json={}, headers=H)
     api.runner.run_once()                                               # dò logo + xem thử -> dừng ở duyệt khung hình
@@ -343,6 +349,32 @@ def test_sua_vung_tao_lai_anh_va_xem_anh(tmp_path):
     assert bad.status_code == 400
     bad = c.put(f"/api/jobs/{jid}/overrides", json={"overrides": {"logo": {"path": "C:/x/virus.exe"}}}, headers=H)
     assert bad.status_code == 400
+
+
+def test_quy_trinh_mac_dinh_ket_thuc_bang_goi_capcut(tmp_path):
+    resp = preview_responses(tmp_path)
+    resp["capcut-pack"] = {"dir": "D:/m/tap1_capcut", "files": {"srt": "D:/m/tap1_capcut/tap1.vi.srt"}, "cues": 3}
+    c, api, eng = make(tmp_path, resp)
+    login_admin(c)
+    default = c.get("/api/workflows").json()[0]
+    assert default["name"] == "Vietsub → Gói CapCut"
+    wf = c.get(f"/api/workflows/{default['id']}").json()
+    pack = next(n for n in wf["graph"]["nodes"] if n["type"] == "engine.capcut_pack")
+    pack["params"].update(speed=0.8, voice="vieneu", voice_speed=120, bgm=True)
+    assert c.put(f"/api/workflows/{default['id']}", json={"name": wf["name"], "graph": wf["graph"]}, headers=H).status_code == 200
+    jid = run_to_frame_gate(c, api, workflow_id=default["id"])
+    c.post(f"/api/jobs/{jid}/approve", json={}, headers=H)         # duyệt khung hình -> Gói CapCut
+    api.runner.run_once()
+    j = api.db.job(jid)
+    assert j["state"] == "waiting" and j["cursor"][0]["node"] == "gate3" and j["vars"]["capcut_dir"] == "D:/m/tap1_capcut"
+    args = [a for cmd, a in eng.calls if cmd == "capcut-pack"][-1]
+    assert args[args.index("--speed") + 1] == "0.8" and "--bgm" in args and "--overrides" in args
+    assert args[args.index("--voice") + 1] == "auto" and args[args.index("--voice-speed") + 1] == "1.2"
+    assert not any(cmd == "render" for cmd, _ in eng.calls)        # không tự in phụ đề
+    assert api.db.preset("Quy Bach")                                 # vẫn lưu mẫu bộ phim
+    c.post(f"/api/jobs/{jid}/approve", json={}, headers=H)          # đã xuất trong CapCut
+    api.runner.run_once()
+    assert api.db.job(jid)["state"] == "done"
 
 
 def test_member_khong_sua_mau_bo_phim(tmp_path):

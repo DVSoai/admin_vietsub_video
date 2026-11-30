@@ -138,7 +138,7 @@ export default function JobPage() {
             {job.note && <p className="text-sm italic">“{job.note}”</p>}
           </SideCard>
           <SideCard title="File">
-            {([["Video", v.video], ["Phụ đề gốc", v.src], ["Phụ đề Việt", v.vi], ["Video vietsub", v.out]] as const).map(([k, p]) => (
+            {([["Video", v.video], ["Phụ đề gốc", v.src], ["Phụ đề Việt", v.vi], ["Video vietsub", v.out], ["Gói CapCut", v.capcut_dir]] as const).map(([k, p]) => (
               <div key={k} className="flex justify-between gap-3 text-sm">
                 <span className="text-muted-foreground">{k}</span>
                 <span className={cn("truncate font-mono text-xs", !p && "text-muted-foreground")} title={(p as string) || ""}>{fileName(p) || "chưa có"}</span>

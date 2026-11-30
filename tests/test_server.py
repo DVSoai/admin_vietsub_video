@@ -686,3 +686,39 @@ def test_cat_bo_doan_cuoi(tmp_path):
     c.post(f"/api/jobs/{jid}/restart", headers=H)
     api.runner.run_once()
     assert api.db.job(jid)["vars"]["video"].endswith("tap1_cat.mp4")
+
+
+# ---------------------------------------------------------------- prompt dịch
+def test_prompt_chung_bo_phim_va_ghi_chu_dich_lai(tmp_path):
+    seen = []
+
+    def translate(args):
+        i = args.index("--prompt") if "--prompt" in args else -1
+        seen.append(open(args[i + 1], encoding="utf-8").read() if i >= 0 else "")
+        return {"src": "D:/m/tap1.zh.srt", "vi": "D:/m/tap1.vi.srt", "cues": 3, "untranslated": []}
+
+    resp = ok_responses()
+    resp["translate"] = translate
+    c, api, eng = make(tmp_path, resp)
+    login_admin(c)
+    assert "Kim Đan" in c.get("/api/prompts").json()["template"]
+    c.put("/api/prompts/global", json={"text": "# ghi chú\nXưng hô huynh muội"}, headers=H)
+    r = c.put("/api/prompts/series/Quy Bach", json={
+        "prompt": "Nam chính tên Quý Bạch", "glossary": [{"src": "季白", "vi": "Quý Bạch"}, {"src": "", "vi": "bỏ"}],
+        "fixes": [{"wrong": "Kỷ Bạch", "right": "Quý Bạch"}]}, headers=H)
+    assert r.status_code == 200 and r.json()["glossary"] == [{"src": "季白", "vi": "Quý Bạch", "note": ""}]
+    d = tmp_path / "media" / "Quy Bach"
+    assert json.loads((d / "thuat_ngu.json").read_text(encoding="utf-8"))["terms"][0]["vi"] == "Quý Bạch"
+    assert json.loads((d / "sua_ten.json").read_text(encoding="utf-8"))["fix"][0]["right"] == "Quý Bạch"
+    assert c.get("/api/prompts").json()["global"].endswith("huynh muội")
+    job = c.post("/api/jobs", json={"link": "https://b23.tv/abc", "series": "Quy Bach", "workflow_id": mp4_wf(api)},
+                 headers=H).json()
+    api.runner.run_once()
+    assert "Xưng hô huynh muội" in seen[-1] and "Nam chính tên Quý Bạch" in seen[-1]
+    c.post(f"/api/jobs/{job['id']}/reject", json={"note": "Gọi nữ chính là sư tỷ"}, headers=H)
+    api.runner.run_once()
+    assert "Gọi nữ chính là sư tỷ" in seen[-1]
+    assert c.put("/api/prompts/series/..", json={}, headers=H).status_code in (400, 404, 405)
+    from server.prompts import film_dir
+    with pytest.raises(ValueError):
+        film_dir(tmp_path, "..")

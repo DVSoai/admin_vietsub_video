@@ -184,7 +184,18 @@ def run_translate(ctx) -> Result:
     for key, flag in (("batch", "--batch"), ("threads", "--threads"), ("rpm", "--rpm")):
         if str(p.get(key) or "").strip():
             args += [flag, str(int(float(p[key])))]
-    if p.get("prompt"):
+    from .prompts import build, read_series
+    fdir = Path(v.get("film_dir") or _film_dir(ctx))
+    series_prompt = read_series(fdir.parent, fdir.name)["prompt"] if fdir.name else ""
+    text = build(ctx.ex.db.meta_get("prompt_global"), series_prompt, v.get("revise_note") or "")
+    if text:                                     # prompt của dashboard (chung + bộ phim + ghi chú dịch lại)
+        pf = _work_dir(ctx) / "prompt.txt"
+        pf.write_text(text, encoding="utf-8")
+        args += ["--prompt", str(pf)]
+        used = [("chung", ctx.ex.db.meta_get("prompt_global")), ("bộ phim", series_prompt),
+                ("ghi chú dịch lại", v.get("revise_note") or "")]
+        ctx.log("Prompt dịch: " + ", ".join(n for n, s in used if s.strip()))
+    elif p.get("prompt"):
         args += ["--prompt", p["prompt"]]
     if p.get("asr") not in (None, "", "app"):
         args += ["--asr", "" if p["asr"] == "gemini" else p["asr"]]

@@ -133,6 +133,9 @@ Mỗi hook có dạng **khi sự kiện → làm việc**. Ví dụ `gate.waitin
 - Có thể lọc theo nhãn job hoặc theo loại node.
 - Có công tắc bật/tắt, nút **Gửi thử**, và bảng **lần gửi gần đây**.
 
+### Prompt dịch
+- Trang **Prompt dịch**: prompt chung (có mẫu tu tiên / huyền huyễn) + theo bộ phim: prompt riêng, bảng thuật ngữ (`thuat_ngu.json`), bảng tên sai (`sua_ten.json`) trong thư mục bộ phim. Node **Dịch** ghép prompt chung + bộ phim + ghi chú *Yêu cầu sửa* rồi gọi `translate --prompt <file>`.
+
 ### Logo kênh
 - Trang **Logo kênh**: tải logo lên (lưu ở `DATA_DIR/logos`), đặt logo mặc định (vị trí, cỡ, độ đậm). Node **Dò logo** tự chèn logo mặc định cho job mới; mẫu của bộ phim hoặc tham số `logo_path` của node được ưu tiên hơn.
 

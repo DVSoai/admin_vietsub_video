@@ -118,6 +118,17 @@ Node **Dò logo**: điền **đường dẫn logo `.png`** của bạn, góc, c�
 - Bật **Báo chờ duyệt** để Telegram gửi tin, kèm ảnh khi tới cổng *Duyệt khung hình*, với nút **✅ Duyệt / ✏ Sửa vùng**. Cần `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_IDS` trong `.env`, và Telegram ID của bạn ở trang **Người dùng**.
 - **Gửi thử** để kiểm tra. **Lần gửi gần đây** cho biết tin nào đã gửi, tin nào lỗi.
 
+## 6b. Trang Prompt dịch
+
+Dặn AI cách dịch cho chuẩn hơn:
+- **Prompt chung**: dùng cho mọi bộ phim. Bấm **Dùng mẫu tu tiên / huyền huyễn** để có sẵn quy tắc: phiên âm Hán Việt tên riêng, cảnh giới (Luyện Khí, Trúc Cơ, Kim Đan…), xưng hô sư tôn – đồ nhi, ta – ngươi… rồi sửa theo ý. Dòng bắt đầu bằng `#` là ghi chú, không gửi AI.
+- **Theo bộ phim**: chọn bộ phim (đúng tên ô *Bộ phim* khi tạo job):
+  - **Prompt riêng**: tên nhân vật chính, quan hệ, giọng điệu của phim.
+  - **Bảng thuật ngữ**: tiếng Trung → tiếng Việt, AI luôn dịch đúng như vậy (vd 季白 → Quý Bạch).
+  - **Bảng tên sai → đúng**: bước Kiểm tra tự sửa sau khi dịch (vd Kỷ Bạch → Quý Bạch).
+- Lưu thành file trong thư mục bộ phim, mọi tập của bộ dùng chung; áp dụng từ lần dịch tới (job đã dịch xong: bấm **Yêu cầu sửa** ở cổng duyệt phụ đề để dịch lại).
+- Ghi chú khi bấm **Yêu cầu sửa** ở cổng duyệt phụ đề cũng gửi cho AI lúc dịch lại.
+
 ## 7. Trang Key AI
 
 Dịch phụ đề và gợi ý tiêu đề cần key AI. Không cần mở app Subtitle Translator nữa:

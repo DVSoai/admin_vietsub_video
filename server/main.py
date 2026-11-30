@@ -116,6 +116,16 @@ class LogoDefaultIn(BaseModel):
     opacity: float = 90
 
 
+class PromptGlobalIn(BaseModel):
+    text: str = ""
+
+
+class PromptSeriesIn(BaseModel):
+    prompt: str = ""
+    glossary: list[dict[str, Any]] = Field(default_factory=list)
+    fixes: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class CutIn(BaseModel):
     remove: str                     # "10:25-hết" / "0-0:05, 10:25-hết"
 
@@ -613,6 +623,42 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
         api.db.set_var(jid, **res.vars)
         api.db.event(jid, "system", user["display_name"], "tạo lại ảnh xem thử")
         return job_view(api.db.job(jid))
+
+    # ------------------------------------------------------------ prompt dịch, thuật ngữ, tên sai
+    def series_names() -> list[str]:
+        names = {r["series"] for r in api.db.q("SELECT DISTINCT series FROM jobs WHERE series<>''")}
+        names |= {r["series"] for r in api.db.q("SELECT series FROM series_presets")}
+        return sorted(n for n in names if n.strip())
+
+    @app.get("/api/prompts")
+    def prompts_get(_: dict = Depends(current_user)):
+        from .prompts import TEMPLATE
+        return {"global": api.db.meta_get("prompt_global"), "template": TEMPLATE, "series": series_names()}
+
+    @app.put("/api/prompts/global")
+    def prompts_global(data: PromptGlobalIn, user: dict = Depends(admin_user)):
+        if len(data.text) > 20000:
+            raise HTTPException(400, "Prompt quá dài (tối đa 20.000 ký tự)")
+        api.db.meta_set("prompt_global", data.text.strip())
+        return {"global": api.db.meta_get("prompt_global")}
+
+    @app.get("/api/prompts/series/{series}")
+    def prompts_series(series: str, _: dict = Depends(current_user)):
+        from .prompts import read_series
+        try:
+            return read_series(s.media_dir, series)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.put("/api/prompts/series/{series}")
+    def prompts_series_put(series: str, data: PromptSeriesIn, _: dict = Depends(admin_user)):
+        from .prompts import write_series
+        if len(data.prompt) > 20000 or len(data.glossary) > 2000 or len(data.fixes) > 2000:
+            raise HTTPException(400, "Quá dài")
+        try:
+            return write_series(s.media_dir, series, data.prompt, data.glossary, data.fixes)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     # ------------------------------------------------------------ cắt bỏ đoạn không phải nội dung phim
     RERUN_FROM = ("engine.detect_logo", "engine.preview", "engine.capcut_pack", "engine.render")

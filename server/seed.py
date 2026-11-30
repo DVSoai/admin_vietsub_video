@@ -50,9 +50,46 @@ def vietsub_basic() -> dict:
     return {"nodes": nodes, "edges": edges, "notes": notes}
 
 
+def vietsub_capcut() -> dict:
+    """Như vietsub_basic nhưng bước cuối là Gói CapCut → người dùng xuất trong CapCut Pro (không tự in phụ đề)."""
+    g = vietsub_basic()
+    g["nodes"] = [x for x in g["nodes"] if x["id"] != "render"] + [
+        {"id": "pack", "type": "engine.capcut_pack", "name": "Gói CapCut", "x": 1480, "y": 300,
+         "params": {"speed": 1.0, "make_video": True, "voice": "capcut"}},
+        {"id": "gate3", "type": "gate.approve", "name": "Xuất trong CapCut", "x": 1640, "y": 300,
+         "params": {"title": "Xuất trong CapCut",
+                    "message": "Job #{job.id} {job.title}: gói CapCut ở {vars.capcut_dir} — mở HUONG_DAN.txt, kéo vào CapCut, "
+                               "làm giọng đọc rồi xuất. Xong bấm Duyệt để đóng job (Yêu cầu sửa = tạo lại gói)."}},
+    ]
+    g["edges"] = [e for e in g["edges"] if e["to"] != "render"] + [
+        {"from": "gate2", "port": "approved", "to": "pack"}, {"from": "pack", "port": "main", "to": "gate3"},
+        {"from": "gate3", "port": "rejected", "to": "pack"},
+    ]
+    g["notes"] = [n for n in g["notes"] if n["id"] != "n3"] + [
+        {"id": "n4", "x": 1320, "y": 470, "w": 320,
+         "text": "Bước cuối làm trong CapCut Pro: Gói CapCut có phụ đề Việt (giãn theo tốc độ), video đã che chữ gốc + logo, "
+                 "nhạc nền / giọng đọc tuỳ chọn. Giọng CapCut: chọn tất cả phụ đề → Text to speech."}]
+    return g
+
+
 def seed(db: Database, telegram_ready: bool):
     _seed_v1(db, telegram_ready)
     _seed_v2(db)
+    _seed_v3(db)
+
+
+def _seed_v3(db: Database):
+    """Thêm quy trình kết thúc bằng Gói CapCut cho database cũ (không sửa quy trình đang có)."""
+    if db.meta_get("seeded_v3") == "1":
+        return
+    import json
+    has = any("engine.capcut_pack" in json.dumps(w["graph"]) for w in db.q("SELECT graph FROM workflows"))
+    if not has:
+        now = time.time()
+        db.insert("workflows", name="Vietsub → Gói CapCut",
+                  description="Tải → dịch → duyệt phụ đề → dò logo → duyệt khung hình → Gói CapCut → bạn xuất trong CapCut",
+                  graph=json.dumps(vietsub_capcut(), ensure_ascii=False), active=1, created_at=now, updated_at=now)
+    db.meta_set("seeded_v3", "1")
 
 
 def _seed_v2(db: Database):
@@ -75,9 +112,12 @@ def _seed_v1(db: Database, telegram_ready: bool):
     now = time.time()
     if not db.one("SELECT id FROM workflows LIMIT 1"):
         import json
-        db.insert("workflows", name="Vietsub cơ bản",
-                  description="Tải → dịch → kiểm tra (dịch bù tối đa 2 lần) → duyệt phụ đề → dò logo → xem thử khung hình "
-                              "→ duyệt khung hình → xuất video vietsub",
+        db.insert("workflows", name="Vietsub → Gói CapCut",
+                  description="Tải → dịch → kiểm tra (dịch bù tối đa 2 lần) → duyệt phụ đề → dò logo → duyệt khung hình "
+                              "→ Gói CapCut → bạn xuất trong CapCut Pro",
+                  graph=json.dumps(vietsub_capcut(), ensure_ascii=False), active=1, created_at=now, updated_at=now)
+        db.insert("workflows", name="Vietsub xuất MP4 tự động",
+                  description="Như trên nhưng tool tự in phụ đề và xuất .vietsub.mp4 (không qua CapCut)",
                   graph=json.dumps(vietsub_basic(), ensure_ascii=False), active=1, created_at=now, updated_at=now)
     if not db.one("SELECT id FROM hooks LIMIT 1"):
         on = 1 if telegram_ready else 0

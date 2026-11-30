@@ -56,7 +56,7 @@ export interface Job {
   state: JobState;
   vars: Record<string, unknown> & {
     report?: Report; video?: string; vi?: string; src?: string; out?: string; cues?: number;
-    render_overrides?: Overrides; preview?: PreviewResult; preview_rev?: number;
+    render_overrides?: Overrides; preview?: PreviewResult; preview_rev?: number; capcut_dir?: string;
     logo_detect?: { from_preset?: boolean; found?: number; note?: string; series?: string };
   };
   cursor: { node: string; decision?: unknown }[];

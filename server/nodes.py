@@ -329,11 +329,51 @@ def run_render(ctx) -> Result:
     if ovf:
         args += ["--overrides", ovf]
     r = ctx.engine_run("render", args)
-    series = ctx.job.get("series") or ""
-    if v.get("render_overrides") and series and _flag(p.get("save_preset", True)):
-        ctx.ex.db.save_preset(series, v["render_overrides"], by=f"job #{ctx.job['id']}")
-        ctx.log(f"Đã lưu mẫu xuất cho bộ phim “{series}” — tập sau dùng lại")
+    _save_series_preset(ctx)
     return Result(output=r, vars={"out": r.get("out", out)})
+
+
+def _save_series_preset(ctx):
+    series = ctx.job.get("series") or ""
+    if ctx.vars.get("render_overrides") and series and _flag(ctx.params.get("save_preset", True)):
+        ctx.ex.db.save_preset(series, ctx.vars["render_overrides"], by=f"job #{ctx.job['id']}")
+        ctx.log(f"Đã lưu mẫu xuất cho bộ phim “{series}” — tập sau dùng lại")
+
+
+def run_capcut_pack(ctx) -> Result:
+    """Gói kéo vào CapCut (bước cuối người dùng xuất trong CapCut Pro)."""
+    p, v = ctx.params, ctx.vars
+    if not v.get("video") or not v.get("vi"):
+        raise ValueError("Cần video và phụ đề đã dịch")
+    out_dir = p.get("out_dir") or str(Path(v["video"]).with_name(Path(v["video"]).stem + "_capcut"))
+    args = [v["video"], v["vi"], "--out", out_dir, "--speed", str(float(p.get("speed") or 1.0))]
+    if not _flag(p.get("make_video", True)):
+        args.append("--no-video")
+    else:
+        ovf = _overrides_file(ctx)
+        if ovf:
+            args += ["--overrides", ovf]
+    if _flag(p.get("bgm")):
+        args.append("--bgm")
+    if (p.get("voice") or "capcut") == "vieneu":
+        args += ["--voice", (p.get("vieneu_voice") or "auto").strip() or "auto",
+                 "--voice-speed", str(float(p.get("voice_speed") or 100) / 100)]
+    r = ctx.engine_run("capcut-pack", args)
+    _save_series_preset(ctx)
+    return Result(output=r, vars={"capcut_dir": r.get("dir", out_dir), "capcut_files": r.get("files", {})})
+
+
+register(NodeType("engine.capcut_pack", "Gói CapCut", "engine", run_capcut_pack, retries=1, params=[
+    Param("speed", "Tốc độ video", "number", 1.0, help="vd 0.8 như hay giảm trong CapCut — phụ đề / giọng / nhạc nền giãn theo"),
+    Param("make_video", "Xuất video đã che phụ đề gốc + logo (chưa in phụ đề)", "bool", True),
+    Param("bgm", "Nhạc nền bỏ giọng gốc (cần phần tách giọng)", "bool", False),
+    Param("voice", "Giọng đọc", "select", "capcut", ["capcut", "vieneu"],
+          help="capcut = dùng Text to speech của CapCut Pro · vieneu = tạo sẵn giong_viet.wav"),
+    Param("vieneu_voice", "Id giọng VieNeu", "text", "auto", help="auto = giọng mặc định"),
+    Param("voice_speed", "Tốc độ giọng VieNeu (%)", "number", 100, help="vd 120 khi video giảm còn 0.8"),
+    Param("out_dir", "Thư mục gói", "text", "", help="Để trống: <tên video>_capcut cạnh video"),
+    Param("save_preset", "Lưu vùng che / logo đã duyệt làm mẫu bộ phim", "bool", True),
+], help="python -m app.cli capcut-pack — phụ đề, video đã che, nhạc nền, giọng đọc + HUONG_DAN.txt để xuất trong CapCut"))
 
 
 register(NodeType("engine.render", "Xuất video", "engine", run_render, retries=1, params=[

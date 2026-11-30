@@ -127,9 +127,13 @@ Mỗi hook có dạng **khi sự kiện → làm việc**. Ví dụ `gate.waitin
 - Có thể lọc theo nhãn job hoặc theo loại node.
 - Có công tắc bật/tắt, nút **Gửi thử**, và bảng **lần gửi gần đây**.
 
-## 5. Quy trình mẫu “Vietsub cơ bản”
+## 5. Quy trình mẫu
 
-Tạo sẵn khi chạy lần đầu:
+Lần đầu chạy, dashboard tạo sẵn 2 quy trình:
+- **“Vietsub → Gói CapCut”** (mặc định): bước cuối **bạn xuất trong CapCut Pro**. Tool không tự in phụ đề.
+- **“Vietsub xuất MP4 tự động”**: tool tự in phụ đề và xuất `.vietsub.mp4`.
+
+Hai quy trình giống nhau tới bước *Duyệt khung hình*:
 
 ```
 Telegram Trigger ┐
@@ -155,6 +159,19 @@ Error Trigger ─▶ Báo lỗi Telegram
   {"fix": [{"wrong": "Kỷ Bạch", "right": "Quý Bạch"}, {"wrong": "đồ ăn vặt", "right": "linh thạch"}]}
   ```
 - **Xuất video** không ghi đè bản cũ: nếu đã có `tên.vietsub.mp4`, bản mới thành `tên.vietsub-v2.mp4`.
+
+### Bước cuối trong CapCut (quy trình mặc định)
+
+Sau *Duyệt khung hình*:
+1. Node **Gói CapCut** tạo thư mục `<tên video>_capcut/` (lệnh `app.cli capcut-pack` của engine), gồm:
+   - `.vi.srt`: phụ đề Việt. Đặt **Tốc độ video** (vd 0.8) thì thời gian phụ đề tự giãn.
+   - `.capcut.mp4`: video **đã che phụ đề gốc, làm mờ logo cũ, chèn logo của bạn, chưa in phụ đề Việt**.
+   - `nhac_nen.wav` (tuỳ chọn): nhạc nền đã bỏ giọng gốc.
+   - Giọng đọc: mặc định dùng **Text to speech của CapCut Pro**. Chọn `vieneu` thì có thêm `giong_viet.wav` tạo sẵn, tốc độ chỉnh được như 120%.
+   - `HUONG_DAN.txt`: hướng dẫn từng bước.
+2. **⏸ Xuất trong CapCut**: Telegram báo đường dẫn gói. Bạn kéo vào CapCut, làm giọng đọc, chỉnh rồi xuất. Xong bấm **Duyệt** để đóng job; **Yêu cầu sửa** = tạo lại gói.
+
+Tool **không sửa file dự án CapCut** và **không gọi API giọng đọc riêng của CapCut**, nên CapCut cập nhật không làm hỏng quy trình và tài khoản Pro không bị ảnh hưởng.
 
 ### Kiểm tra khung hình (che phụ đề gốc, làm mờ logo cũ, chèn logo của bạn)
 
@@ -186,6 +203,7 @@ Error Trigger ─▶ Báo lỗi Telegram
 | | Kiểm tra | `app.cli check --apply` → `vars.report` | main |
 | | Dò logo | `app.cli detect-logo` (hoặc dùng mẫu của bộ phim) → `vars.render_overrides` | main |
 | | Xem thử khung hình | `app.cli preview` → ảnh trước / sau (`vars.preview`) | main |
+| | Gói CapCut | `app.cli capcut-pack` → thư mục kéo vào CapCut (`vars.capcut_dir`) → lưu mẫu bộ phim | main |
 | | Xuất video | `app.cli render --overrides` (kiểu chữ theo app; vùng che / logo theo job) → lưu mẫu bộ phim | main |
 | Logic | IF | so một trường (`vars.report.errors > 0`, `job.labels contains hài`…) | đúng / sai |
 | | Switch | rẽ theo giá trị (vd nhãn) | mỗi nhánh + “khác” |

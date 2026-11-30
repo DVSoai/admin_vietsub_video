@@ -376,6 +376,58 @@ register(NodeType("engine.capcut_pack", "Gói CapCut", "engine", run_capcut_pack
 ], help="python -m app.cli capcut-pack — phụ đề, video đã che, nhạc nền, giọng đọc + HUONG_DAN.txt để xuất trong CapCut"))
 
 
+def run_suggest(ctx) -> Result:
+    """Gợi ý đăng YouTube: tiêu đề, mô tả, hashtag, chữ + prompt thumbnail, mô-típ, khung hình đẹp đã che chữ gốc."""
+    from .engine import EngineError
+    p, v = ctx.params, ctx.vars
+    if not v.get("vi"):
+        raise ValueError("Cần phụ đề đã dịch")
+    base = v.get("capcut_dir") or (str(Path(v["video"]).with_name(Path(v["video"]).stem + "_capcut")) if v.get("video")
+                                    else str(_work_dir(ctx)))
+    out_dir = p.get("out_dir") or str(Path(base) / "goi_y")
+    args = [v["vi"], "--out", out_dir]
+    n = int(float(p.get("frames") or 0))
+    if v.get("video") and n > 0:
+        args += ["--video", v["video"], "--frames", str(n)]
+        ovf = _overrides_file(ctx)
+        if ovf:
+            args += ["--overrides", ovf]
+    else:
+        args.append("--no-frames")
+    if not _flag(p.get("use_ai", True)):
+        args.append("--no-ai")
+    ex = [x.strip() for x in str(p.get("examples") or "").splitlines() if x.strip()]
+    if ex:
+        args += ["--examples", "|".join(x.replace("|", "/") for x in ex[:10])]
+    note = " ".join(filter(None, [str(p.get("note") or "").strip(), ctx.job.get("note") or ""]))
+    if note:
+        args += ["--note", note[:500]]
+    try:
+        r = ctx.engine_run("suggest", args)
+    except EngineError as e:
+        if _flag(p.get("required")) or e.code == 130:
+            raise
+        ctx.log(f"⚠ Không gợi ý được tiêu đề ({e}) — bỏ qua, job chạy tiếp")
+        return Result(output={"error": str(e)[:300]}, vars={"suggest": {"error": str(e)[:300]}})
+    titles = r.get("titles") or []
+    return Result(output={"titles": len(titles), "frames": len(r.get("frames") or []), "motifs": r.get("motifs") or []},
+                  vars={"suggest": r, "suggest_title": titles[0] if titles else "",
+                        "suggest_rev": int(v.get("suggest_rev") or 0) + 1})
+
+
+register(NodeType("engine.suggest", "Tiêu đề & thumbnail", "engine", run_suggest, retries=1, params=[
+    Param("frames", "Số khung hình đẹp làm nền thumbnail", "number", 8, help="0 = không chọn khung hình"),
+    Param("use_ai", "Nhờ AI viết tiêu đề / mô tả / hashtag / prompt", "bool", True,
+          help="Dùng nguồn AI đang bật trong vietsub_video. Tắt = chỉ chọn khung hình"),
+    Param("examples", "Tiêu đề cũ của kênh (mỗi dòng một cái)", "textarea", "",
+          help="AI bắt chước phong cách đặt tên của kênh"),
+    Param("note", "Ghi chú cho AI", "text", "", help="vd: nhấn mạnh sư tôn, gộp tập 1-10. Ghi chú của job cũng được gửi kèm"),
+    Param("required", "Lỗi thì dừng job", "bool", False, help="Mặc định lỗi AI chỉ ghi log rồi chạy tiếp"),
+    Param("out_dir", "Thư mục ra", "text", "", help="Để trống: <gói CapCut>/goi_y"),
+], help="python -m app.cli suggest — 5 tiêu đề, mô tả, hashtag, chữ + prompt thumbnail, mô-típ (sư tôn, hệ thống…), "
+        "khung hình đẹp đã che phụ đề gốc"))
+
+
 register(NodeType("engine.render", "Xuất video", "engine", run_render, retries=1, params=[
     Param("out", "File ra", "text", "", help="Để trống: <tên>.vietsub.mp4 (có rồi thì thêm -v2, -v3…)"),
     Param("overwrite", "Ghi đè nếu đã có", "bool", False),

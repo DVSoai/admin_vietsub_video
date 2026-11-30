@@ -16,7 +16,8 @@ Cài đặt lần đầu (`.env`, engine, Telegram): xem [README](../README.md#2
 | 5 | Dò logo cũ, đặt dải che phụ đề gốc, chèn logo của bạn | Tool | — |
 | 6 | **⏸ Duyệt khung hình** (ảnh trước/sau) | **Bạn** | Trang job (sửa vùng) / ảnh trên Telegram |
 | 7 | **Gói CapCut**: phụ đề Việt, video đã che, nhạc nền / giọng đọc tuỳ chọn | Tool | Thư mục `<tên video>_capcut/` |
-| 8 | **⏸ Xuất trong CapCut**: kéo gói vào CapCut, làm giọng đọc, xuất | **Bạn** | CapCut Pro, xong bấm Duyệt để đóng job |
+| 8 | **Tiêu đề & thumbnail**: 5 tiêu đề, mô tả, hashtag, chữ + prompt thumbnail, mô-típ, 8 khung hình đẹp | Tool | Trang job (nút Chép) và `<tên video>_capcut/goi_y/` |
+| 9 | **⏸ Xuất trong CapCut**: kéo gói vào CapCut, làm giọng đọc, xuất | **Bạn** | CapCut Pro, xong bấm Duyệt để đóng job |
 
 ## 1. Danh sách job
 
@@ -57,6 +58,13 @@ Cài đặt lần đầu (`.env`, engine, Telegram): xem [README](../README.md#2
 - Tick **Lưu làm mẫu cho bộ phim** để các tập sau dùng lại, rồi bấm **Lưu & tạo lại ảnh** (cuộn xuống cuối hộp thoại) để xem lại trước khi duyệt.
 
 ## 4. Cổng 3 — Xuất trong CapCut
+
+Trước cổng này, thẻ **Tiêu đề & thumbnail YouTube** trên trang job có:
+- 5 tiêu đề (mỗi cái có nút **Chép**), mô tả + hashtag (**Chép hết**), thể loại và mô-típ của tập;
+- chữ trên thumbnail và **prompt tạo ảnh** (tiếng Anh): dán vào ChatGPT / Gemini kèm 1 thumbnail mẫu của kênh và 1 khung hình;
+- 8 **khung hình đẹp** đã che phụ đề Trung + logo cũ, bấm để xem to.
+
+Node này dùng nguồn AI đang bật trong vietsub_video. Muốn AI bắt chước cách đặt tên của kênh: ở trang Quy trình, mở node **Tiêu đề & thumbnail**, dán vài tiêu đề cũ vào ô *Tiêu đề cũ của kênh*.
 
 ![Job đã xong](anh/d07-job-xong.png)
 

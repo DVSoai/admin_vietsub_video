@@ -173,7 +173,8 @@ Sau *Duyệt khung hình*:
    - `nhac_nen.wav` (tuỳ chọn): nhạc nền đã bỏ giọng gốc.
    - Giọng đọc: mặc định dùng **Text to speech của CapCut Pro**. Chọn `vieneu` thì có thêm `giong_viet.wav` tạo sẵn, tốc độ chỉnh được như 120%.
    - `HUONG_DAN.txt`: hướng dẫn từng bước.
-2. **⏸ Xuất trong CapCut**: Telegram báo đường dẫn gói. Bạn kéo vào CapCut, làm giọng đọc, chỉnh rồi xuất. Xong bấm **Duyệt** để đóng job; **Yêu cầu sửa** = tạo lại gói.
+2. Node **Tiêu đề & thumbnail** (`app.cli suggest`): AI đọc phụ đề Việt, gợi ý **5 tiêu đề, mô tả, hashtag, chữ trên thumbnail, prompt tạo ảnh thumbnail** và mô-típ của tập (sư tôn, sư tỷ, thánh nữ, nữ đế, hệ thống, giả heo ăn hổ…); chọn **8 khung hình đẹp đã che chữ gốc** làm nền thumbnail. Kết quả hiện trên trang job (có nút chép), file ở `<tên video>_capcut/goi_y/`. AI lỗi (hết key…) thì chỉ ghi log, job vẫn chạy tiếp.
+3. **⏸ Xuất trong CapCut**: Telegram báo đường dẫn gói và tiêu đề gợi ý số 1. Bạn kéo vào CapCut, làm giọng đọc, chỉnh rồi xuất. Xong bấm **Duyệt** để đóng job; **Yêu cầu sửa** = tạo lại gói.
 
 Tool **không sửa file dự án CapCut** và **không gọi API giọng đọc riêng của CapCut**, nên CapCut cập nhật không làm hỏng quy trình và tài khoản Pro không bị ảnh hưởng.
 
@@ -208,6 +209,7 @@ Tool **không sửa file dự án CapCut** và **không gọi API giọng đọc
 | | Dò logo | `app.cli detect-logo` (hoặc dùng mẫu của bộ phim) → `vars.render_overrides` | main |
 | | Xem thử khung hình | `app.cli preview` → ảnh trước / sau (`vars.preview`) | main |
 | | Gói CapCut | `app.cli capcut-pack` → thư mục kéo vào CapCut (`vars.capcut_dir`) → lưu mẫu bộ phim | main |
+| | Tiêu đề & thumbnail | `app.cli suggest` → tiêu đề, mô tả, hashtag, prompt thumbnail, mô-típ, khung hình đẹp (`vars.suggest`, `vars.suggest_title`) | main |
 | | Xuất video | `app.cli render --overrides` (kiểu chữ theo app; vùng che / logo theo job) → lưu mẫu bộ phim | main |
 | Logic | IF | so một trường (`vars.report.errors > 0`, `job.labels contains hài`…) | đúng / sai |
 | | Switch | rẽ theo giá trị (vd nhãn) | mỗi nhánh + “khác” |

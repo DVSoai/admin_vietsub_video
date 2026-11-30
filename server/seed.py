@@ -51,7 +51,24 @@ def vietsub_basic() -> dict:
 
 
 def vietsub_capcut() -> dict:
-    """Như vietsub_basic nhưng bước cuối là Gói CapCut → người dùng xuất trong CapCut Pro (không tự in phụ đề)."""
+    """Như vietsub_basic nhưng bước cuối là Gói CapCut → Tiêu đề & thumbnail → người dùng xuất trong CapCut Pro."""
+    g = vietsub_capcut_v3()
+    for x in g["nodes"]:
+        if x["id"] == "gate3":
+            x["x"] = 1800
+            x["params"]["message"] = (
+                "Job #{job.id} {job.title}: gói CapCut ở {vars.capcut_dir} — mở HUONG_DAN.txt, kéo vào CapCut, làm giọng "
+                "đọc rồi xuất. Tiêu đề gợi ý: {vars.suggest_title} (xem đủ tiêu đề, mô tả, hashtag, khung hình trên trang "
+                "job). Xong bấm Duyệt để đóng job (Yêu cầu sửa = tạo lại gói).")
+    g["nodes"].append({"id": "sug", "type": "engine.suggest", "name": "Tiêu đề & thumbnail", "x": 1640, "y": 300,
+                       "params": {"frames": 8, "use_ai": True}})
+    g["edges"] = [e for e in g["edges"] if not (e["from"] == "pack" and e["to"] == "gate3")] + [
+        {"from": "pack", "port": "main", "to": "sug"}, {"from": "sug", "port": "main", "to": "gate3"}]
+    return g
+
+
+def vietsub_capcut_v3() -> dict:
+    """Quy trình Gói CapCut bản seed v3 (chưa có Tiêu đề & thumbnail) — giữ để nhận ra quy trình chưa bị sửa tay."""
     g = vietsub_basic()
     g["nodes"] = [x for x in g["nodes"] if x["id"] != "render"] + [
         {"id": "pack", "type": "engine.capcut_pack", "name": "Gói CapCut", "x": 1480, "y": 300,
@@ -76,6 +93,20 @@ def seed(db: Database, telegram_ready: bool):
     _seed_v1(db, telegram_ready)
     _seed_v2(db)
     _seed_v3(db)
+    _seed_v4(db)
+
+
+def _seed_v4(db: Database):
+    """Chèn node Tiêu đề & thumbnail vào quy trình “Vietsub → Gói CapCut” nếu người dùng chưa sửa tay quy trình đó."""
+    if db.meta_get("seeded_v4") == "1":
+        return
+    import json
+    old = vietsub_capcut_v3()
+    for w in db.q("SELECT id, graph FROM workflows"):
+        g = w["graph"] if isinstance(w["graph"], dict) else json.loads(w["graph"])
+        if g == old:
+            db.update("workflows", w["id"], graph=vietsub_capcut(), updated_at=time.time())
+    db.meta_set("seeded_v4", "1")
 
 
 def _seed_v3(db: Database):

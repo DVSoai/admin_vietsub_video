@@ -16,6 +16,10 @@ Trình duyệt (React) ──HTTP──▶ Server Python (FastAPI + SQLite) ─�
 Telegram ◀──── bot / thông báo ─────┘
 ```
 
+**Hướng dẫn dùng có ảnh chụp từng màn hình: [docs/HUONG_DAN.md](docs/HUONG_DAN.md)**
+
+![Danh sách job](docs/anh/d01-danh-sach-job.png)
+
 ---
 
 ## Mục lục

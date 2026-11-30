@@ -155,15 +155,16 @@ function RegionEditor({ job, onClose, onSaved }: { job: JobFull; onClose: () => 
   const pv = job.vars.preview!;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[94svh] overflow-y-auto sm:max-w-5xl">
+      <DialogContent className="flex max-h-[94svh] flex-col overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>Sửa vùng che và logo</DialogTitle>
           <DialogDescription>
             Kéo khung để di chuyển, kéo góc dưới phải để đổi cỡ. Khung cam: dải phụ đề gốc · khung đỏ: logo cũ cần xoá / làm mờ.
           </DialogDescription>
         </DialogHeader>
-        <div ref={box} className="relative w-full touch-none select-none overflow-hidden rounded-lg border bg-black"
-          style={{ aspectRatio: `${pv.width} / ${pv.height}` }} onPointerMove={move}>
+        {/* Giữ chỗ bằng padding-top theo tỉ lệ khung hình: aspect-ratio trong lưới của Dialog bị co lại làm form đè lên ảnh */}
+        <div ref={box} className="relative h-0 w-full shrink-0 touch-none select-none overflow-hidden rounded-lg border bg-black"
+          style={{ paddingTop: `${(100 * pv.height) / Math.max(1, pv.width)}%` }} onPointerMove={move}>
           <img src={raw} alt="Khung hình gốc" className="pointer-events-none absolute inset-0 size-full object-contain" draggable={false} />
           {cover.mode !== "none" && (
             <div role="button" tabIndex={0} aria-label="Dải che phụ đề gốc — kéo để di chuyển"

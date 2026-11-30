@@ -1,0 +1,112 @@
+# Hướng dẫn dùng dashboard (có ảnh)
+
+Quy trình mặc định **“Vietsub → Gói CapCut”**: tool lo tải, dịch, kiểm tra, che chữ gốc, logo và chuẩn bị gói; **bạn duyệt ở 3 cổng** và **xuất video trong CapCut Pro**.
+Cài đặt lần đầu (`.env`, engine, Telegram): xem [README](../README.md#2-cài-và-chạy-lần-đầu).
+
+> Ảnh chụp từ dữ liệu demo. Đường dẫn `D:\vietsub_jobs\…` chỉ là ví dụ.
+
+## Tổng quan một job
+
+| # | Bước | Ai làm | Ở đâu |
+|---|---|---|---|
+| 1 | Tạo job: dán link (ghi **Bộ phim** để các tập dùng chung mẫu) | Bạn | Trang **Job** → *Job mới từ link*, hoặc gửi link cho bot Telegram |
+| 2 | Tải video + phụ đề Trung có sẵn | Tool | — |
+| 3 | Dịch, kiểm tra, tự sửa tên sai, dịch bù câu lỗi | Tool | — |
+| 4 | **⏸ Duyệt phụ đề** | **Bạn** | Trang job / nút trên Telegram |
+| 5 | Dò logo cũ, đặt dải che phụ đề gốc, chèn logo của bạn | Tool | — |
+| 6 | **⏸ Duyệt khung hình** (ảnh trước/sau) | **Bạn** | Trang job (sửa vùng) / ảnh trên Telegram |
+| 7 | **Gói CapCut**: phụ đề Việt, video đã che, nhạc nền / giọng đọc tuỳ chọn | Tool | Thư mục `<tên video>_capcut/` |
+| 8 | **⏸ Xuất trong CapCut**: kéo gói vào CapCut, làm giọng đọc, xuất | **Bạn** | CapCut Pro, xong bấm Duyệt để đóng job |
+
+## 1. Danh sách job
+
+![Danh sách job](anh/d01-danh-sach-job.png)
+
+- Hàng trên cùng đếm job **đang chạy / chờ bạn duyệt / lỗi / trong hàng chờ**.
+- **Khung vàng** gom các job đang dừng ở cổng duyệt. Bấm **Mở để duyệt →**.
+- Thanh **Tiến trình** có mỗi đoạn là một bước: xanh lá = xong, cam = đang chờ duyệt, đỏ = lỗi.
+- Job lỗi hiện luôn lý do, vd *Douyin cần cookie trình duyệt*. Mở job rồi bấm **Chạy lại từ bước dở** sau khi sửa.
+
+## 2. Cổng 1 — Duyệt phụ đề
+
+![Duyệt phụ đề](anh/d02-duyet-phu-de.png)
+
+- 4 ô số liệu: số câu (có khớp bản gốc không), **lỗi** (trống, còn chữ Hán…), **cảnh báo** (đọc nhanh hơn 20 ký tự/giây, chồng giờ), **tên sai đã tự sửa** (theo `sua_ten.json` của bộ phim).
+- **Câu cần xem**: câu gốc tiếng Trung đặt cạnh bản dịch, kèm lý do.
+- Muốn sửa tay: mở file `.vi.srt` bằng **Sửa phụ đề** trong app Subtitle Translator, lưu lại, rồi quay lại đây bấm Duyệt.
+- **Duyệt · chạy tiếp** cho quy trình đi tiếp. **Yêu cầu sửa (dịch lại)** quay về bước Dịch, kèm ghi chú của bạn.
+
+## 3. Cổng 2 — Duyệt khung hình
+
+![Duyệt khung hình](anh/d03-duyet-khung-hinh.png)
+
+- **Khung hình xem thử**, có hai tab:
+  - **Trước**: **khung đỏ** là logo cũ sẽ bị làm mờ, **khung cam** là dải che phụ đề gốc;
+  - **Sau**: giống hệt video sẽ có.
+- Dòng dưới ảnh tóm tắt: cách che phụ đề gốc, số vùng logo cũ, logo của bạn.
+- Tập sau cùng **Bộ phim** dùng lại vùng đã duyệt (dòng *“Dùng mẫu đã lưu của bộ phim…”*). Thường chỉ cần bấm **Duyệt · xuất video**.
+
+### Sửa vùng
+
+![Sửa vùng che và logo](anh/d04-sua-vung.png)
+
+- **Kéo khung** để di chuyển, **kéo chấm góc dưới phải** để đổi cỡ.
+- **Phụ đề gốc**: chọn *Làm mờ / Xoá / Phủ hộp / Không che*, hoặc gõ số % cho vị trí bắt đầu và độ cao dải.
+- **Vùng logo cũ**: bấm *Thêm vùng* rồi kéo tới logo. Logo chỉ xuất hiện một đoạn thì điền *Từ giây / Tới giây* (0 = hết video).
+- **Logo của bạn**: đường dẫn file `.png` trên máy chạy dashboard, góc đặt, cỡ (% chiều ngang).
+- Tick **Lưu làm mẫu cho bộ phim** để các tập sau dùng lại, rồi bấm **Lưu & tạo lại ảnh** (cuộn xuống cuối hộp thoại) để xem lại trước khi duyệt.
+
+## 4. Cổng 3 — Xuất trong CapCut
+
+![Job đã xong](anh/d07-job-xong.png)
+
+- Sau bước **Gói CapCut**, khung *File* bên phải có dòng **Gói CapCut** và đường dẫn thư mục. Telegram cũng gửi đường dẫn này.
+- Mở thư mục gói, làm theo `HUONG_DAN.txt` bên trong. Chi tiết có ảnh ở [vietsub_video/docs/HUONG_DAN_GOI_CAPCUT.md](https://github.com/DVSoai/vietsub_video/blob/main/docs/HUONG_DAN_GOI_CAPCUT.md):
+  1. kéo `.capcut.mp4` vào CapCut;
+  2. nhập phụ đề `.vi.srt`;
+  3. chọn tất cả phụ đề → **Text to speech** → chọn giọng;
+  4. kéo nhạc nền nếu có;
+  5. Xuất.
+- Xuất xong, quay lại dashboard bấm **Duyệt** để đóng job. **Yêu cầu sửa** sẽ tạo lại gói, vd sau khi bạn sửa vùng hoặc đổi tốc độ.
+
+## 5. Chỉnh quy trình (giọng đọc, tốc độ, bỏ bước)
+
+![Quy trình Vietsub → Gói CapCut](anh/d05-quy-trinh-goi-capcut.png)
+
+Trang **Quy trình** → mở **“Vietsub → Gói CapCut”**:
+
+- **Kéo dây** từ chấm bên phải một node sang node khác để nối. Chọn node hoặc dây rồi bấm **Delete** để xoá.
+- **Bảng bên trái**: thêm node. **Bấm vào một node** để mở cấu hình bên phải. Xong bấm **Lưu**.
+- Tab **Lần chạy**: chọn một job để xem nó đã đi qua những node nào.
+
+![Cấu hình node Gói CapCut](anh/d06-node-goi-capcut.png)
+
+Node **Gói CapCut**:
+
+| Ô | Dùng khi |
+|---|---|
+| **Tốc độ video** | Muốn giảm tốc (vd 0.8). Phụ đề, giọng VieNeu và nhạc nền tự giãn theo |
+| **Xuất video đã che…** | Bỏ chọn nếu bạn tự che chữ gốc trong CapCut |
+| **Nhạc nền bỏ giọng gốc** | Muốn có sẵn `nhac_nen.wav` (cần đã cài phần tách giọng trong app) |
+| **Giọng đọc** | `capcut` = làm giọng bằng Text to speech của CapCut Pro (mặc định). `vieneu` = tool tạo sẵn `giong_viet.wav` |
+| **Tốc độ giọng VieNeu (%)** | Chỉ dùng với `vieneu`, vd 120 |
+
+Muốn dùng **cả hai cách giọng đọc** tuỳ phim: ở trang Quy trình bấm **Nhân bản**, đặt một bản `capcut` và một bản `vieneu`, rồi chọn bản phù hợp khi tạo job.
+
+Node **Dò logo**: điền **đường dẫn logo `.png`** của bạn, góc, cỡ, và vị trí mặc định của dải phụ đề gốc. Bộ phim nào đã có mẫu thì node dùng mẫu, không dò lại.
+
+## 6. Hook (Telegram, webhook)
+
+![Hook](anh/d08-hook.png)
+
+- Bật **Báo chờ duyệt** để Telegram gửi tin, kèm ảnh khi tới cổng *Duyệt khung hình*, với nút **✅ Duyệt / ✏ Sửa vùng**. Cần `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_IDS` trong `.env`, và Telegram ID của bạn ở trang **Người dùng**.
+- **Gửi thử** để kiểm tra. **Lần gửi gần đây** cho biết tin nào đã gửi, tin nào lỗi.
+
+## 7. Trang Cài đặt
+
+Chỉ để xem, không sửa ở đây:
+- **Engine**: Sẵn sàng / Lỗi, thư mục engine, nguồn AI, đã đăng nhập Bilibili chưa, ffmpeg.
+- **Telegram**: bot đã chạy chưa, số chat được phép, webhook có ký HMAC không.
+- **Đổi mật khẩu**: tài khoản admin đặt trong `.env` thì đổi `ADMIN_PASSWORD` ở `.env` rồi khởi động lại.
+
+Bấm **Kiểm tra lại engine** sau khi đổi key AI trong app.

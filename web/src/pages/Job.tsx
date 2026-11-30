@@ -99,6 +99,9 @@ export default function JobPage() {
         </div>
       </header>
       {s === "failed" && job.error && <ErrorAlert msg={`Lỗi: ${job.error}`} />}
+      {s === "failed" && /api key|chưa chọn mô hình|key không đúng|hết lượt|HTTP 40[13]|HTTP 429/i.test(job.error || "") && (
+        <p className="text-sm">Lỗi do key AI: <a href="#/ai-keys" className="font-medium text-primary underline">thêm / bật key ở trang Key AI</a> rồi bấm chạy lại job.</p>
+      )}
 
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-5">

@@ -103,6 +103,19 @@ class HookIn(BaseModel):
     enabled: bool = True
 
 
+class AiKeyIn(BaseModel):
+    key: str
+    provider: str = "auto"
+    check: bool = True
+
+
+class AiProviderPatch(BaseModel):
+    enabled: bool | None = None
+    model: str | None = None
+    remove: list[int] = Field(default_factory=list)
+    remove_all: bool = False
+
+
 # ====================================================================== ứng dụng
 class Api:
     """Giữ các thành phần dùng chung (db, auth, engine, runner…) và các thao tác nghiệp vụ dùng cả từ bot."""
@@ -607,6 +620,44 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
             api.db.x(f"DELETE FROM {t} WHERE job_id=?", (jid,))
         api.db.x("DELETE FROM jobs WHERE id=?", (jid,))
         return {"ok": True, "note": "Chỉ xoá trong dashboard, file video/phụ đề vẫn giữ nguyên"}
+
+    # ------------------------------------------------------------ key AI (lưu trong settings.json của engine)
+    def ai_cmd(cmd: str, args: list[str], timeout: float = 60) -> dict:
+        try:
+            res = api.engine.run(cmd, args, timeout=timeout)
+        except EngineError as e:
+            raise HTTPException(400 if e.code in (2, 3) else 502, str(e))
+        api._engine_info = None          # trang Cài đặt / job thấy key mới ngay
+        return res
+
+    @app.get("/api/ai-keys")
+    def ai_keys(_: dict = Depends(current_user)):
+        return ai_cmd("ai-keys", [], 60)
+
+    @app.post("/api/ai-keys")
+    def ai_key_add(data: AiKeyIn, _: dict = Depends(admin_user)):
+        key = data.key.strip()
+        if not key or any(c.isspace() for c in key):
+            raise HTTPException(400, "Dán đúng một key (không có dấu cách / xuống dòng)")
+        args = [key, "--provider", data.provider or "auto"] + ([] if data.check else ["--no-check"])
+        return ai_cmd("ai-key-add", args, 180)
+
+    @app.patch("/api/ai-keys/{provider}")
+    def ai_key_patch(provider: str, data: AiProviderPatch, _: dict = Depends(admin_user)):
+        args = [provider]
+        if data.enabled is not None:
+            args.append("--enable" if data.enabled else "--disable")
+        if data.model is not None:
+            args += ["--model", data.model]
+        for n in data.remove:
+            args += ["--remove", str(int(n))]
+        if data.remove_all:
+            args.append("--remove-all")
+        return ai_cmd("ai-key-set", args, 60)
+
+    @app.post("/api/ai-keys/test")
+    def ai_key_test(provider: str = "", _: dict = Depends(admin_user)):
+        return ai_cmd("ai-key-test", [provider] if provider else [], 600)
 
     # ------------------------------------------------------------ quy trình
     @app.get("/api/workflows")

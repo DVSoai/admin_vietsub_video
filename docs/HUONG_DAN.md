@@ -110,11 +110,22 @@ Node **Dò logo**: điền **đường dẫn logo `.png`** của bạn, góc, c�
 - Bật **Báo chờ duyệt** để Telegram gửi tin, kèm ảnh khi tới cổng *Duyệt khung hình*, với nút **✅ Duyệt / ✏ Sửa vùng**. Cần `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_IDS` trong `.env`, và Telegram ID của bạn ở trang **Người dùng**.
 - **Gửi thử** để kiểm tra. **Lần gửi gần đây** cho biết tin nào đã gửi, tin nào lỗi.
 
-## 7. Trang Cài đặt
+## 7. Trang Key AI
+
+Dịch phụ đề và gợi ý tiêu đề cần key AI. Không cần mở app Subtitle Translator nữa:
+- Mỗi nhà có gói miễn phí (Groq, NVIDIA NIM, Cerebras, Gemini, OpenRouter, SiliconFlow, Zhipu) có nút **Lấy key miễn phí** và các bước làm.
+- Copy key, dán vào ô **Thêm key**, bấm **Kiểm tra & lưu**. Engine tự đoán key của nhà nào, thử gọi AI một câu rồi mới lưu và bật.
+- Mỗi nhà: bật/tắt, đổi model, xoá từng key, **Thử key**. Chỉ hiện 4 ký tự cuối của key.
+- Có nhiều key / nhiều nhà thì engine xoay vòng, nhà nào hết lượt tự chuyển nhà khác.
+- Job lỗi vì key thì trang job có link sang đây; thêm key xong bấm chạy lại job.
+- Chỉ admin được thêm / sửa / xoá key; thành viên chỉ xem.
+- Đang mở app Subtitle Translator thì tắt rồi mở lại app sau khi sửa key ở dashboard.
+
+## 8. Trang Cài đặt
 
 Chỉ để xem, không sửa ở đây:
 - **Engine**: Sẵn sàng / Lỗi, thư mục engine, nguồn AI, đã đăng nhập Bilibili chưa, ffmpeg.
 - **Telegram**: bot đã chạy chưa, số chat được phép, webhook có ký HMAC không.
 - **Đổi mật khẩu**: tài khoản admin đặt trong `.env` thì đổi `ADMIN_PASSWORD` ở `.env` rồi khởi động lại.
 
-Bấm **Kiểm tra lại engine** sau khi đổi key AI trong app.
+Bấm **Kiểm tra lại engine** sau khi đổi key AI trong app (thêm key ở trang **Key AI** thì không cần).

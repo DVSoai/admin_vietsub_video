@@ -39,7 +39,7 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-5 p-6 md:p-8">
       <PageHeader title="Cài đặt"
-        desc={<>Key AI, kiểu chữ, che chữ, logo… chỉnh trong app Subtitle Translator (engine). Đường dẫn và Telegram chỉnh trong file <code className="font-mono">.env</code> của dashboard.</>}>
+        desc={<>Key AI thêm ở trang <a href="#/ai-keys" className="underline">Key AI</a>. Kiểu chữ, che chữ, logo… chỉnh trong app Subtitle Translator (engine). Đường dẫn và Telegram chỉnh trong file <code className="font-mono">.env</code> của dashboard.</>}>
         <Button variant="outline" size="lg" className="h-9" onClick={recheck} disabled={checking}><RefreshCw className={checking ? "animate-spin" : ""} /> Kiểm tra lại engine</Button>
       </PageHeader>
       <ErrorAlert msg={error} />
@@ -58,7 +58,7 @@ export default function SettingsPage() {
                   <Row k="Dịch" v={`${e.source_lang} → ${e.target_lang}`} />
                   <Row k="Nguồn AI" v={e.providers?.length
                     ? e.providers.map((p) => `${p.name} (${p.keys} key, ${p.model})`).join(" · ")
-                    : <span className="text-red-700">Chưa có key — mở app → Cài đặt AI</span>} />
+                    : <span className="text-red-700">Chưa có key — <a href="#/ai-keys" className="underline">thêm ở trang Key AI</a></span>} />
                   {!!e.keys_undecryptable?.length && <Row k="Key không mở được" v={<span className="text-red-700">{e.keys_undecryptable.join(", ")}</span>} />}
                   <Row k="Đăng nhập Bilibili" v={e.bili_login ? "Có (lấy được phụ đề có sẵn)" : "Chưa (đăng nhập trong app để lấy phụ đề)"} />
                   <Row k="ffmpeg" v={<code className="font-mono text-xs break-all">{e.ffmpeg || "không thấy"}</code>} />

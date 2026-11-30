@@ -11,6 +11,10 @@ Bản gốc nằm ở repo engine: `vietsub_video/docs/CLI.md`. Hai bản phải
 | Lệnh | Dashboard dùng ở node | Kết quả `data` |
 |---|---|---|
 | `info` | trang Cài đặt | `protocol`, `providers[]`, `bili_login`, `ffmpeg`, `source_lang`, `target_lang`… |
+| `ai-keys` | trang Key AI | `providers[{name, free, signup, note, enabled, model, models[], keys[{n, tail}], in_use}]`, `in_use[]`, `problem` |
+| `ai-key-add <key> [--provider auto\|TÊN] [--no-check]` | trang Key AI (Thêm key) | `provider`, `check`, `entry`, `state` |
+| `ai-key-set <nhà> [--enable\|--disable] [--model M] [--remove N]… [--remove-all]` | trang Key AI (bật/tắt, model, xoá) | `entry`, `state` |
+| `ai-key-test [nhà]` | trang Key AI (Thử key) | `results[{provider, n, tail, ok, msg}]`, `ok`, `total` |
 | `download <link> --out DIR [--quality Q] [--no-subs] [--cookies B]` | `engine.download` | `video`, `title`, `site`, `subs[]` |
 | `translate <video\|.srt> [--mode translate\|fix] [--batch N] …` | `engine.translate` | `src`, `vi`, `cues`, `untranslated[]` |
 | `check <vi.srt> [--src zh.srt] [--fix-names auto] [--apply]` | `engine.check` | `cues`, `errors`, `warnings`, `items[]`, `names_fixed[]` |

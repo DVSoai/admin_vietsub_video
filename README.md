@@ -43,7 +43,7 @@ Telegram ◀──── bot / thông báo ─────┘
 | Thứ | Vì sao |
 |---|---|
 | Windows 10/11, **Python 3.11+** | chạy server dashboard |
-| Repo **vietsub_video**, nhánh có `app/cli.py` (từ `feat/cli`) | engine làm tải / dịch / xuất. Chạy được `python main.py` và đã nhập key AI trong app |
+| Repo **vietsub_video**, nhánh có `app/cli.py` (từ `feat/cli`) | engine làm tải / dịch / xuất. Chạy được `python main.py`. Key AI thêm ở trang **Key AI** của dashboard (hoặc trong app) |
 | **Node.js LTS** (chỉ khi build giao diện) | build giao diện React một lần. Chạy dashboard thì không cần Node |
 | (tuỳ chọn) Bot Telegram | tạo job bằng link và bấm duyệt từ điện thoại |
 
@@ -132,6 +132,9 @@ cd web && npm install && npm run build && cd ..
 Mỗi hook có dạng **khi sự kiện → làm việc**. Ví dụ `gate.waiting → gửi Telegram có nút Duyệt`, hay `job.done → gọi webhook n8n`.
 - Có thể lọc theo nhãn job hoặc theo loại node.
 - Có công tắc bật/tắt, nút **Gửi thử**, và bảng **lần gửi gần đây**.
+
+### Key AI
+- Trang **Key AI**: link lấy key miễn phí của từng nhà, dán key là engine thử rồi lưu + bật; bật/tắt, đổi model, xoá, thử key. Key lưu trong `settings.json` của engine (mã hoá DPAPI), dashboard chỉ thấy 4 ký tự cuối.
 
 ## 5. Quy trình mẫu
 
@@ -296,7 +299,7 @@ Quy ước code, đặt tên, commit: [docs/QUY_UOC.md](docs/QUY_UOC.md). Kiến
 | Server không chạy, báo *Tài khoản admin trong .env không hợp lệ* | `ADMIN_PASSWORD` quá ngắn hoặc chỉ toàn số / toàn chữ, hoặc mới đặt một trong hai biến `ADMIN_*` |
 | Quên mật khẩu admin | sửa `ADMIN_PASSWORD` trong `.env` rồi khởi động lại |
 | Engine lỗi *No module named …* | `ENGINE_PYTHON` đang trỏ tới python không có thư viện của engine. Trỏ tới python bạn dùng để chạy `python main.py` của vietsub_video |
-| Job lỗi *Chưa nhập API key* (mã 3) | mở app Subtitle Translator → Cài đặt AI → thêm key, rồi bấm **Chạy lại từ bước dở** |
+| Job lỗi *Chưa nhập API key* (mã 3) | trang **Key AI** → lấy key miễn phí, dán vào **Thêm key**, rồi bấm **Chạy lại từ bước dở** |
 | *Không giải mã được key* | dashboard đang chạy dưới tài khoản Windows khác với app. Chạy cùng tài khoản |
 | Douyin lỗi khi tải | trong node **Tải video**, chọn *Cookie trình duyệt* = firefox / edge / chrome (trình duyệt đã đăng nhập Douyin) |
 | Bilibili không lấy được phụ đề có sẵn | đăng nhập Bilibili trong app (tab Tìm & tải). Không có phụ đề thì bước Dịch tự nghe giọng |

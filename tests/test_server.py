@@ -569,3 +569,37 @@ def test_telegram_gui_link_nhieu_tap(tmp_path):
     assert "3/12 tập" in replies[-1]["text"]
     api.bot.handle({"message": {"chat": {"id": 111}, "from": {"id": 5}, "text": "https://b23.tv/abc tập 50-60"}})
     assert "Không tạo được job" in replies[-1]["text"]
+
+
+# ---------------------------------------------------------------- key AI
+def test_quan_ly_key_ai(tmp_path):
+    st = {"providers": [{"name": "Groq (miễn phí)", "free": True, "keys": [{"n": 1, "tail": "1111"}]}], "in_use": [], "problem": "x"}
+
+    def add(args):
+        if args[0] == "sai":
+            return EngineError("Groq (miễn phí): HTTP 401: key không đúng", 3)
+        return {"provider": "Groq (miễn phí)", "check": "model ok", "entry": {}, "state": st}
+
+    c, api, eng = make(tmp_path, {"ai-keys": st, "ai-key-add": add, "ai-key-set": {"state": st},
+                                  "ai-key-test": {"results": [], "ok": 0, "total": 0}})
+    login_admin(c)
+    assert c.get("/api/ai-keys").json()["providers"][0]["keys"][0]["tail"] == "1111"
+    r = c.post("/api/ai-keys", json={"key": "gsk_abc"}, headers=H)
+    assert r.status_code == 200 and eng.calls[-1] == ("ai-key-add", ["gsk_abc", "--provider", "auto"])
+    r = c.post("/api/ai-keys", json={"key": "sai"}, headers=H)
+    assert r.status_code == 400 and "401" in r.json()["detail"]
+    assert c.post("/api/ai-keys", json={"key": "a b"}, headers=H).status_code == 400
+    r = c.patch("/api/ai-keys/Groq (miễn phí)", json={"enabled": True, "remove": [2]}, headers=H)
+    assert r.status_code == 200 and eng.calls[-1] == ("ai-key-set", ["Groq (miễn phí)", "--enable", "--remove", "2"])
+    assert c.post("/api/ai-keys/test?provider=groq", headers=H).status_code == 200
+    assert eng.calls[-1] == ("ai-key-test", ["groq"])
+
+
+def test_member_chi_xem_key_ai(tmp_path):
+    c, api, eng = make(tmp_path, {"ai-keys": {"providers": [], "in_use": [], "problem": ""}})
+    login_admin(c)
+    c.post("/api/users", json={"username": "mem", "password": "matkhau123", "display_name": "M", "role": "member"}, headers=H)
+    c.post("/api/auth/logout", headers=H)
+    c.post("/api/auth/login", json={"username": "mem", "password": "matkhau123"}, headers=H)
+    assert c.get("/api/ai-keys").status_code == 200
+    assert c.post("/api/ai-keys", json={"key": "gsk_x"}, headers=H).status_code == 403

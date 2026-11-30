@@ -133,12 +133,15 @@ Tạo sẵn khi chạy lần đầu:
 
 ```
 Telegram Trigger ┐
-Job mới ─────────┴─▶ Tải video ─▶ Dịch ─▶ Kiểm tra ─▶ IF còn lỗi? ──sai──▶ ⏸ Duyệt phụ đề ──Duyệt──▶ Xuất video
-                                    ▲                    │đúng                │Yêu cầu sửa
-                                    │                    ▼                    │
-                                    │    IF dịch bù < 3 lần? ──đúng──▶ Dịch bù (fix) ─▶ (quay lại Kiểm tra)
+Job mới ─────────┴─▶ Tải video ─▶ Dịch ─▶ Kiểm tra ─▶ IF còn lỗi? ──sai──▶ ⏸ Duyệt phụ đề
+                                    ▲                    │đúng                │Duyệt            │Yêu cầu sửa → quay lại Dịch
+                                    │                    ▼                    ▼
+                                    │    IF dịch bù < 3 lần? ─đúng─▶ Dịch bù (fix) ─▶ (quay lại Kiểm tra)
                                     │                    │sai ─▶ ⏸ Duyệt phụ đề (kèm danh sách lỗi)
-                                    └─────────────────────────────────────────┘
+                                    │
+           Dò logo ─▶ Xem thử khung hình ─▶ ⏸ Duyệt khung hình ──Duyệt──▶ Xuất video (lưu mẫu của bộ phim)
+                              ▲                    │Sửa vùng / gửi lại
+                              └────────────────────┘
 Error Trigger ─▶ Báo lỗi Telegram
 ```
 
@@ -153,6 +156,25 @@ Error Trigger ─▶ Báo lỗi Telegram
   ```
 - **Xuất video** không ghi đè bản cũ: nếu đã có `tên.vietsub.mp4`, bản mới thành `tên.vietsub-v2.mp4`.
 
+### Kiểm tra khung hình (che phụ đề gốc, làm mờ logo cũ, chèn logo của bạn)
+
+1. **Dò logo**: lấy mẫu 36 khung hình rải đều cả video. Vùng nào **không đổi theo thời gian nhưng có nét** và nằm ở mép khung thì coi là logo / watermark / tiêu đề in sẵn.
+   - Mặc định vùng đó sẽ được **làm mờ**.
+   - Cùng lúc, node đặt **dải che phụ đề gốc** (mặc định làm mờ từ 82% chiều cao, cao 12%) và **logo của bạn** (cấu hình trong node *Dò logo*: đường dẫn file `.png`, góc, cỡ).
+2. **Xem thử khung hình**: tạo 2 ảnh ở 25% và 60% thời lượng.
+   - **Trước**: khung **đỏ** là logo cũ sẽ làm mờ, khung **cam** là dải che phụ đề gốc.
+   - **Sau**: giống hệt video sẽ xuất (đã che, đã làm mờ, có phụ đề Việt và logo của bạn).
+3. **⏸ Duyệt khung hình**: Telegram gửi các ảnh đó kèm nút **✅ Duyệt / ✏ Sửa vùng**.
+   - Sai thì mở trang job, bấm **Sửa vùng**: kéo khung trên ảnh, thêm hoặc xoá vùng logo, đặt *từ giây / tới giây* cho logo chỉ xuất hiện một đoạn, chọn làm mờ / xoá / phủ hộp, đổi logo của bạn.
+   - Bấm **Lưu & tạo lại ảnh**, rồi **Duyệt · xuất video**.
+4. **Xuất video** xong thì vùng che, vùng logo và logo được lưu làm **mẫu của bộ phim**, khớp theo ô *Bộ phim* của job. Tập sau cùng bộ phim **dùng lại mẫu, không dò lại**, nhưng vẫn gửi ảnh để bạn duyệt, thường chỉ cần bấm Duyệt.
+
+**Giới hạn:**
+- Watermark **nhảy chỗ liên tục** (kiểu chống cắt logo) và logo nằm giữa khung thì bộ dò không bắt được. Hãy khoanh tay ở bước Sửa vùng, có đặt thời gian cho từng vùng.
+- Vị trí phụ đề gốc lấy theo mẫu của bộ phim, hoặc theo mặc định của node; hệ thống chưa tự dò.
+
+> Database tạo trước bản này vẫn giữ quy trình cũ. Server tự thêm quy trình **“Vietsub + kiểm tra khung hình”**; chọn nó khi tạo job, hoặc tắt quy trình cũ ở trang Quy trình.
+
 ## 6. Các loại node
 
 | Nhóm | Node | Làm gì | Cổng ra |
@@ -162,11 +184,13 @@ Error Trigger ─▶ Báo lỗi Telegram
 | Engine | Tải video | `app.cli download` | main |
 | | Dịch | `app.cli translate` (nghe giọng nếu chưa có `.zh.srt`; `mode=fix` chỉ dịch câu sót) | main |
 | | Kiểm tra | `app.cli check --apply` → `vars.report` | main |
-| | Xuất video | `app.cli render` (kiểu chữ / che chữ / logo theo app) | main |
+| | Dò logo | `app.cli detect-logo` (hoặc dùng mẫu của bộ phim) → `vars.render_overrides` | main |
+| | Xem thử khung hình | `app.cli preview` → ảnh trước / sau (`vars.preview`) | main |
+| | Xuất video | `app.cli render --overrides` (kiểu chữ theo app; vùng che / logo theo job) → lưu mẫu bộ phim | main |
 | Logic | IF | so một trường (`vars.report.errors > 0`, `job.labels contains hài`…) | đúng / sai |
 | | Switch | rẽ theo giá trị (vd nhãn) | mỗi nhánh + “khác” |
 | | Merge | gộp nhánh | main |
-| Cổng duyệt | Cổng duyệt | dừng hẳn tới khi có người duyệt, không có hạn chờ | Duyệt / Yêu cầu sửa |
+| Cổng duyệt | Cổng duyệt | dừng hẳn tới khi có người duyệt, không có hạn chờ; bật *Gửi kèm ảnh xem thử* để Telegram gửi ảnh trước/sau | Duyệt / Yêu cầu sửa |
 | Thông báo | Telegram, Webhook | gửi tin, gọi URL | main |
 
 Chi tiết tham số, dữ liệu mỗi node ghi vào `vars`, và cách thêm loại node mới: [docs/NODE.md](docs/NODE.md).
@@ -257,6 +281,8 @@ Quy ước code, đặt tên, commit: [docs/QUY_UOC.md](docs/QUY_UOC.md). Kiến
 
 - [ ] Node **Lồng tiếng** (VieNeu), cần thêm lệnh `dub` vào CLI của engine, kèm cổng duyệt giọng
 - [ ] Node **Đăng YouTube (Riêng tư)**: project Google API phải qua audit thì mới chuyển video sang Công khai được
+- [x] Dò logo, ảnh xem thử gửi Telegram, sửa vùng trên web, mẫu theo bộ phim
+- [ ] Bắt watermark **nhảy chỗ** (dò chữ / bám mẫu theo từng khung hình) và tự dò vị trí phụ đề gốc
 - [ ] Node **OCR** cho phim có chữ cứng mà không có phụ đề
 - [ ] Đẩy cập nhật trực tiếp (SSE) thay cho việc tự tải lại mỗi 2–3 giây
 - [ ] Xuất / nhập quy trình ra file JSON

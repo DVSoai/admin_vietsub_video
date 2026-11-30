@@ -115,10 +115,16 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_login_attempts ON login_attempts(key, created_at);
+CREATE TABLE IF NOT EXISTS series_presets (
+  series TEXT PRIMARY KEY COLLATE NOCASE,  -- tên bộ phim (= jobs.series)
+  overrides TEXT NOT NULL DEFAULT '{}',    -- cover / regions / logo / style cho app.cli --overrides
+  updated_at REAL NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 """
 
-JSON_COLS = {"labels", "vars", "cursor", "graph", "output", "match", "config"}
+JSON_COLS = {"labels", "vars", "cursor", "graph", "output", "match", "config", "overrides"}
 
 
 def _row(r: sqlite3.Row | None) -> dict | None:
@@ -210,6 +216,20 @@ class Database:
 
     def event(self, job_id: int, kind: str, actor: str, text: str) -> int:
         return self.insert("events", job_id=job_id, kind=kind, actor=actor, text=text, created_at=time.time())
+
+    # ------------------------------------------------------------ mẫu xuất theo bộ phim
+    def preset(self, series: str) -> dict | None:
+        if not (series or "").strip():
+            return None
+        r = self.one("SELECT * FROM series_presets WHERE series=?", (series.strip(),))
+        return r["overrides"] if r else None
+
+    def save_preset(self, series: str, overrides: dict, by: str = ""):
+        if not (series or "").strip():
+            return
+        self.x("INSERT INTO series_presets(series, overrides, updated_at, updated_by) VALUES(?,?,?,?) "
+               "ON CONFLICT(series) DO UPDATE SET overrides=excluded.overrides, updated_at=excluded.updated_at, "
+               "updated_by=excluded.updated_by", (series.strip(), json.dumps(overrides, ensure_ascii=False), time.time(), by))
 
     def close(self):
         with self.lock:

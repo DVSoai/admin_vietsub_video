@@ -3,6 +3,7 @@
 Thêm loại node mới: viết hàm `run(ctx) -> Result`, đăng ký bằng `register(NodeType(...))`. Xem docs/NODE.md."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -226,6 +227,89 @@ register(NodeType("engine.check", "Kiểm tra", "engine", run_check, params=[
 ], help="python -m app.cli check — báo cáo cho cổng duyệt"))
 
 
+def _work_dir(ctx) -> Path:
+    """Thư mục riêng của job trong thư mục phim: file overrides, ảnh xem thử."""
+    base = ctx.vars.get("film_dir") or _film_dir(ctx)
+    d = Path(base) / ".vietsub_admin" / f"job-{ctx.job['id']}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _overrides_file(ctx) -> str:
+    ov = ctx.vars.get("render_overrides")
+    if not ov:
+        return ""
+    f = _work_dir(ctx) / "overrides.json"
+    f.write_text(json.dumps(ov, ensure_ascii=False, indent=1), encoding="utf-8")
+    return str(f)
+
+
+def run_detect_logo(ctx) -> Result:
+    """Chuẩn bị cài đặt xuất cho job: lấy mẫu của bộ phim nếu có, không thì dò logo + dùng mặc định của node."""
+    p, v = ctx.params, ctx.vars
+    if not v.get("video"):
+        raise ValueError("Chưa có video (cần node Tải video chạy trước)")
+    series = ctx.job.get("series") or ""
+    preset = ctx.ex.db.preset(series) if _flag(p.get("use_preset", True)) else None
+    ov = json.loads(json.dumps(preset)) if preset else {}
+    detect = None
+    if not preset or _flag(p.get("redetect")) or "regions" not in ov:
+        r = ctx.engine_run("detect-logo", [v["video"]])
+        mode = p.get("region_mode") or "blur"
+        ov["regions"] = [{"x_pct": g["x_pct"], "y_pct": g["y_pct"], "w_pct": g["w_pct"], "h_pct": g["h_pct"],
+                          "mode": mode, "blur": 25, "start": g.get("start", 0), "end": g.get("end", 0), "enabled": True}
+                         for g in r.get("regions") or []]
+        detect = {"found": len(ov["regions"]), "note": r.get("note", "")}
+    if "cover" not in ov and (p.get("cover_mode") or "none") != "none":
+        ov["cover"] = {"mode": p.get("cover_mode"), "y_pct": float(p.get("cover_y") or 82), "h_pct": float(p.get("cover_h") or 12),
+                       "x_pct": 5, "blur": 30}
+    if "logo" not in ov and (p.get("logo_path") or "").strip():
+        ov["logo"] = {"path": p["logo_path"].strip(), "pos": p.get("logo_pos") or "tr",
+                      "size": int(float(p.get("logo_size") or 12)), "opacity": 90}
+    out = {"from_preset": bool(preset), "series": series, "regions": len(ov.get("regions") or []), **(detect or {})}
+    if preset:
+        ctx.log(f"Dùng mẫu xuất của bộ phim “{series}”" + (" + dò logo lại" if detect else ""))
+    return Result(output=out, vars={"render_overrides": ov, "logo_detect": out})
+
+
+register(NodeType("engine.detect_logo", "Dò logo", "engine", run_detect_logo, retries=1, params=[
+    Param("use_preset", "Dùng mẫu đã lưu của bộ phim (nếu có)", "bool", True,
+          help="Tập sau cùng bộ phim dùng lại vùng che / vùng logo / logo đã duyệt ở tập trước"),
+    Param("redetect", "Vẫn dò logo lại dù đã có mẫu", "bool", False),
+    Param("region_mode", "Xử lý logo cũ", "select", "blur", ["blur", "erase", "box"],
+          help="blur = làm mờ · erase = xoá bằng nội suy nền · box = phủ hộp màu"),
+    Param("cover_mode", "Che phụ đề gốc", "select", "blur", ["blur", "erase", "box", "none"]),
+    Param("cover_y", "Dải phụ đề gốc bắt đầu ở (% chiều cao)", "number", 82),
+    Param("cover_h", "Độ cao dải phụ đề gốc (%)", "number", 12),
+    Param("logo_path", "Logo của bạn (đường dẫn file .png)", "text", "", help="Để trống = không chèn logo"),
+    Param("logo_pos", "Vị trí logo", "select", "tr", ["tr", "tl", "br", "bl"], help="tr = trên phải, tl = trên trái…"),
+    Param("logo_size", "Cỡ logo (% chiều ngang)", "number", 12),
+], help="python -m app.cli detect-logo — tìm logo/watermark đứng yên ở mép khung; ghi vars.render_overrides"))
+
+
+def run_preview(ctx) -> Result:
+    p, v = ctx.params, ctx.vars
+    if not v.get("video"):
+        raise ValueError("Chưa có video (cần node Tải video chạy trước)")
+    out_dir = _work_dir(ctx) / f"preview-{int(v.get('preview_rev') or 0) + 1}"
+    args = [v["video"], "--out", str(out_dir)]
+    if v.get("vi"):
+        args += ["--sub", v["vi"]]
+    ovf = _overrides_file(ctx)
+    if ovf:
+        args += ["--overrides", ovf]
+    if str(p.get("at") or "").strip():
+        args += ["--at", str(p["at"]).strip()]
+    r = ctx.engine_run("preview", args)
+    return Result(output={"frames": len(r.get("frames") or []), "applied": r.get("applied")},
+                  vars={"preview": r, "preview_rev": int(v.get("preview_rev") or 0) + 1})
+
+
+register(NodeType("engine.preview", "Xem thử khung hình", "engine", run_preview, retries=1, params=[
+    Param("at", "Chụp ở giây", "text", "", help="vd 30,95 — để trống = 25% và 60% thời lượng"),
+], help="python -m app.cli preview — ảnh trước (khung đỏ: logo sẽ làm mờ, khung cam: dải che phụ đề) và ảnh sau"))
+
+
 def run_render(ctx) -> Result:
     p, v = ctx.params, ctx.vars
     if not v.get("video") or not v.get("vi"):
@@ -241,14 +325,22 @@ def run_render(ctx) -> Result:
         args += ["--audio", v["dub_audio"]]
     if _flag(p.get("overwrite")):
         args.append("--overwrite")
+    ovf = _overrides_file(ctx)
+    if ovf:
+        args += ["--overrides", ovf]
     r = ctx.engine_run("render", args)
+    series = ctx.job.get("series") or ""
+    if v.get("render_overrides") and series and _flag(p.get("save_preset", True)):
+        ctx.ex.db.save_preset(series, v["render_overrides"], by=f"job #{ctx.job['id']}")
+        ctx.log(f"Đã lưu mẫu xuất cho bộ phim “{series}” — tập sau dùng lại")
     return Result(output=r, vars={"out": r.get("out", out)})
 
 
 register(NodeType("engine.render", "Xuất video", "engine", run_render, retries=1, params=[
     Param("out", "File ra", "text", "", help="Để trống: <tên>.vietsub.mp4 (có rồi thì thêm -v2, -v3…)"),
     Param("overwrite", "Ghi đè nếu đã có", "bool", False),
-], help="python -m app.cli render — kiểu chữ, che chữ, logo theo tab Xuất video của app"))
+    Param("save_preset", "Lưu cài đặt đã duyệt làm mẫu của bộ phim", "bool", True),
+], help="python -m app.cli render — dùng cài đặt Xuất video của app, ghi đè bằng vùng che / logo đã duyệt của job"))
 
 
 # ====================================================================== logic
@@ -299,7 +391,11 @@ register(NodeType("logic.merge", "Merge", "logic", run_merge, help="Gộp các n
 def run_gate(ctx) -> Result:
     decision = ctx.decision            # None lần đầu; {"approved": bool, "note": str, "by": str} khi tiếp tục
     if decision is None:
-        ctx.emit("gate.waiting", {"node": ctx.node, "message": render(ctx.params.get("message", ""), ctx.data)})
+        extra = {"node": ctx.node, "message": render(ctx.params.get("message", ""), ctx.data)}
+        if _flag(ctx.params.get("attach_preview")):
+            frames = (ctx.vars.get("preview") or {}).get("frames") or []
+            extra["images"] = [x for f in frames[:2] for x in (f.get("before"), f.get("after"))]
+        ctx.emit("gate.waiting", extra)
         return Result(wait=True, output={"waiting": True})
     vars_ = {"revise_note": decision.get("note", "")} if not decision.get("approved") else {}
     return Result(port="approved" if decision.get("approved") else "rejected", output=decision, vars=vars_)
@@ -309,6 +405,7 @@ register(NodeType("gate.approve", "Cổng duyệt", "gate", run_gate, ports=["ap
     Param("title", "Tên cổng", "text", "Duyệt phụ đề"),
     Param("message", "Lời nhắn gửi kèm", "textarea",
           "Job #{job.id} {job.title} chờ duyệt: {vars.report.errors} lỗi, {vars.report.warnings} cảnh báo."),
+    Param("attach_preview", "Gửi kèm ảnh xem thử (trước / sau) qua Telegram", "bool", False),
 ], help="Dừng hẳn job tới khi người duyệt bấm Duyệt / Yêu cầu sửa. Không có hạn chờ."))
 
 

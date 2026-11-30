@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -81,6 +82,15 @@ class WorkflowIn(BaseModel):
     description: str = ""
     graph: dict[str, Any]
     active: bool = True
+
+
+class OverridesIn(BaseModel):
+    overrides: dict[str, Any]
+    save_preset: bool = False
+
+
+class PresetIn(BaseModel):
+    overrides: dict[str, Any]
 
 
 class HookIn(BaseModel):
@@ -184,6 +194,54 @@ class Api:
             info = {"ok": False, "error": str(e), "code": e.code}
         self._engine_info = (time.time(), info)
         return info
+
+
+def _pct(v, lo=0.0, hi=100.0) -> float:
+    try:
+        return round(min(hi, max(lo, float(v))), 2)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Toạ độ vùng phải là số (%)")
+
+
+def clean_overrides(ov: dict) -> dict:
+    """Kiểm tra / làm sạch vùng che, vùng logo, logo trước khi lưu (engine cũng kiểm tra lại)."""
+    out: dict = {}
+    c = ov.get("cover")
+    if isinstance(c, dict):
+        mode = c.get("mode", "blur")
+        if mode not in ("none", "blur", "box", "erase"):
+            raise HTTPException(400, "Kiểu che phụ đề gốc không hợp lệ")
+        out["cover"] = {"mode": mode, "y_pct": _pct(c.get("y_pct", 82)), "h_pct": _pct(c.get("h_pct", 12)),
+                        "x_pct": _pct(c.get("x_pct", 5), 0, 45), "blur": int(_pct(c.get("blur", 30), 1, 100))}
+    rs = ov.get("regions")
+    if isinstance(rs, list):
+        if len(rs) > 12:
+            raise HTTPException(400, "Tối đa 12 vùng logo")
+        out["regions"] = []
+        for r in rs:
+            if not isinstance(r, dict):
+                continue
+            mode = r.get("mode", "blur")
+            if mode not in ("blur", "box", "erase"):
+                raise HTTPException(400, "Kiểu xử lý vùng logo không hợp lệ")
+            out["regions"].append({"x_pct": _pct(r.get("x_pct")), "y_pct": _pct(r.get("y_pct")),
+                                   "w_pct": _pct(r.get("w_pct"), 0.5), "h_pct": _pct(r.get("h_pct"), 0.5),
+                                   "mode": mode, "blur": int(_pct(r.get("blur", 25), 1, 100)),
+                                   "start": max(0.0, float(r.get("start") or 0)), "end": max(0.0, float(r.get("end") or 0)),
+                                   "enabled": bool(r.get("enabled", True))})
+    lg = ov.get("logo")
+    if isinstance(lg, dict):
+        path = str(lg.get("path") or "").strip()
+        if path and not path.lower().endswith((".png", ".webp", ".jpg", ".jpeg")):
+            raise HTTPException(400, "Logo phải là file ảnh .png / .jpg / .webp")
+        pos = lg.get("pos", "tr")
+        if pos not in ("tl", "tr", "bl", "br"):
+            raise HTTPException(400, "Vị trí logo không hợp lệ")
+        out["logo"] = {"path": path, "pos": pos, "size": int(_pct(lg.get("size", 12), 2, 60)),
+                       "opacity": int(_pct(lg.get("opacity", 90), 5, 100))}
+    if isinstance(ov.get("style"), dict):
+        out["style"] = ov["style"]
+    return out
 
 
 def create_app(settings: Settings | None = None, engine=None, http=None, start_threads: bool = True,
@@ -428,6 +486,66 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
         if not text:
             raise HTTPException(400, "Bình luận trống")
         api.db.event(jid, "comment", user["display_name"], text[:4000])
+        return {"ok": True}
+
+    # ------------------------------------------------------------ ảnh xem thử, vùng che / logo của job
+    @app.get("/api/jobs/{jid}/preview/{idx}/{kind}")
+    def jobs_preview_image(jid: int, idx: int, kind: str, _: dict = Depends(current_user)):
+        if kind not in ("raw", "before", "after"):
+            raise HTTPException(404, "Không có ảnh này")
+        frames = ((get_job(jid)["vars"].get("preview") or {}).get("frames")) or []
+        if not 0 <= idx < len(frames):
+            raise HTTPException(404, "Không có ảnh này")
+        p = Path(str(frames[idx].get(kind) or ""))
+        if p.suffix.lower() not in (".jpg", ".jpeg", ".png") or not p.is_file():
+            raise HTTPException(404, "Ảnh không còn trên máy")
+        return FileResponse(p, headers={"Cache-Control": "no-store"})
+
+    @app.put("/api/jobs/{jid}/overrides")
+    def jobs_overrides(jid: int, data: OverridesIn, user: dict = Depends(current_user)):
+        job = get_job(jid)
+        if job["state"] == "running":
+            raise HTTPException(409, "Job đang chạy, chờ xong bước hiện tại")
+        ov = clean_overrides(data.overrides)
+        api.db.set_var(jid, render_overrides=ov)
+        if data.save_preset and job["series"]:
+            api.db.save_preset(job["series"], ov, by=user["display_name"])
+        api.db.event(jid, "system", user["display_name"],
+                     f"sửa vùng che / logo ({len(ov.get('regions') or [])} vùng logo)")
+        return job_view(api.db.job(jid))
+
+    @app.post("/api/jobs/{jid}/preview")
+    def jobs_preview_make(jid: int, user: dict = Depends(current_user)):
+        """Tạo lại ảnh xem thử ngay (khi đang chờ duyệt khung hình và vừa sửa vùng)."""
+        from .nodes import REGISTRY
+        from .workflow import Ctx
+        job = get_job(jid)
+        if job["state"] in ("running", "queued"):
+            raise HTTPException(409, "Job đang chạy, chờ xong bước hiện tại")
+        if not job["vars"].get("video"):
+            raise HTTPException(409, "Job chưa có video")
+        node = {"id": "preview-tay", "type": "engine.preview", "name": "Xem thử (tạo lại)"}
+        try:
+            res = REGISTRY["engine.preview"].run(Ctx(api.executor, job, node, {}))
+        except EngineError as e:
+            raise HTTPException(400 if e.code in (2, 3) else 502, f"Engine lỗi: {e}")
+        api.db.set_var(jid, **res.vars)
+        api.db.event(jid, "system", user["display_name"], "tạo lại ảnh xem thử")
+        return job_view(api.db.job(jid))
+
+    # ------------------------------------------------------------ mẫu xuất theo bộ phim
+    @app.get("/api/series-presets")
+    def presets_list(_: dict = Depends(current_user)):
+        return api.db.q("SELECT * FROM series_presets ORDER BY updated_at DESC")
+
+    @app.put("/api/series-presets/{series}")
+    def presets_put(series: str, data: PresetIn, user: dict = Depends(admin_user)):
+        api.db.save_preset(series, clean_overrides(data.overrides), by=user["display_name"])
+        return api.db.one("SELECT * FROM series_presets WHERE series=?", (series.strip(),))
+
+    @app.delete("/api/series-presets/{series}")
+    def presets_delete(series: str, _: dict = Depends(admin_user)):
+        api.db.x("DELETE FROM series_presets WHERE series=?", (series.strip(),))
         return {"ok": True}
 
     @app.delete("/api/jobs/{jid}")

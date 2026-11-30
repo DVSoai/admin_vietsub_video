@@ -54,6 +54,12 @@ All user-facing text, docs, test names and commit messages are in **Vietnamese**
 - `bot.py`:
   - The Telegram long-poll bot only accepts numeric chat IDs in `TELEGRAM_CHAT_IDS`.
   - Approve buttons require the clicker's Telegram ID to be linked to a dashboard user.
+- **Frame check** (`nodes.py` `engine.detect_logo` / `engine.preview`, `gate.approve` with `attach_preview`):
+  - `vars.render_overrides` = `{cover, regions[], logo}` is written to `<film>/.vietsub_admin/job-<id>/overrides.json` and passed as `--overrides` to engine `preview` / `render`.
+  - Render saves it to `series_presets` (keyed by `job.series`); `detect_logo` reuses the preset instead of detecting again.
+  - API: `GET /api/jobs/{id}/preview/{idx}/{raw|before|after}`, `PUT /api/jobs/{id}/overrides` (validated by `clean_overrides`), `POST /api/jobs/{id}/preview` (re-render stills synchronously), `/api/series-presets`.
+  - Telegram photos go through `Notifier.telegram_photos` (multipart).
+  - Web: `components/FramePreview.tsx` (before/after viewer + drag-to-edit region editor in % coords).
 - `db.py`: one SQLite file (WAL) guarded by an RLock. JSON columns (`labels`, `vars`, `cursor`, `graph`, `output`, `match`, `config`) are auto (de)serialized.
 - **Web** (`web/src`):
   - Stack: React 19, TS, Vite, Tailwind v4, shadcn/ui (Radix, preset nova), lucide-react, `@xyflow/react` (React Flow v13), react-router (HashRouter).

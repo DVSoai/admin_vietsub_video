@@ -9,7 +9,7 @@ import {
   useNodesState, useReactFlow, type Connection, type Edge, type Node, type NodeProps,
 } from "@xyflow/react";
 import {
-  ArrowLeft, Bell, Check, CircleAlert, Download, Filter, Film, GitBranch, GitMerge, Globe, Languages, Pause,
+  ArrowLeft, Bell, Check, CircleAlert, Download, Filter, Film, GitBranch, GitMerge, Globe, ImageIcon, Languages, Pause, ScanSearch,
   Save, Send, StickyNote, Trash2, X, Zap, type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -30,7 +30,7 @@ import { isAdmin, useUser } from "@/auth";
 const GROUP_TEXT: Record<string, string> = { trigger: "Trigger", engine: "Engine", logic: "Logic", gate: "Cổng duyệt", notify: "Thông báo" };
 const TYPE_ICON: Record<string, LucideIcon> = {
   "trigger.manual": Zap, "trigger.telegram": Send, "trigger.error": CircleAlert,
-  "engine.download": Download, "engine.translate": Languages, "engine.check": Check, "engine.render": Film,
+  "engine.download": Download, "engine.translate": Languages, "engine.check": Check, "engine.render": Film, "engine.detect_logo": ScanSearch, "engine.preview": ImageIcon,
   "logic.if": GitBranch, "logic.switch": Filter, "logic.merge": GitMerge, "gate.approve": Pause,
   "notify.telegram": Bell, "notify.webhook": Globe,
 };

@@ -14,6 +14,19 @@ export interface User {
   source: "db" | "env";
 }
 
+export interface Cover { mode: "none" | "blur" | "box" | "erase"; y_pct: number; h_pct: number; x_pct: number; blur?: number }
+export interface Region {
+  x_pct: number; y_pct: number; w_pct: number; h_pct: number;
+  mode: "blur" | "erase" | "box"; blur?: number; start?: number; end?: number; enabled?: boolean;
+}
+export interface LogoCfg { path: string; pos: "tl" | "tr" | "bl" | "br"; size: number; opacity?: number }
+export interface Overrides { cover?: Cover; regions?: Region[]; logo?: LogoCfg; style?: Record<string, unknown> }
+export interface PreviewFrame { at: number; raw: string; before: string; after: string }
+export interface PreviewResult {
+  frames: PreviewFrame[]; width: number; height: number; duration: number;
+  applied?: { cover?: Partial<Cover>; regions?: number; logo?: Partial<LogoCfg> };
+}
+
 export type JobState = "queued" | "running" | "waiting" | "failed" | "stopped" | "done" | "cancelled";
 export interface Step {
   node_id: string;
@@ -41,7 +54,11 @@ export interface Job {
   workflow_id: number;
   workflow: { id: number; name: string } | null;
   state: JobState;
-  vars: Record<string, unknown> & { report?: Report; video?: string; vi?: string; src?: string; out?: string; cues?: number };
+  vars: Record<string, unknown> & {
+    report?: Report; video?: string; vi?: string; src?: string; out?: string; cues?: number;
+    render_overrides?: Overrides; preview?: PreviewResult; preview_rev?: number;
+    logo_detect?: { from_preset?: boolean; found?: number; note?: string; series?: string };
+  };
   cursor: { node: string; decision?: unknown }[];
   progress: number;
   current_node: string;

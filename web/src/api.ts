@@ -57,6 +57,7 @@ export interface Job {
   vars: Record<string, unknown> & {
     report?: Report; video?: string; vi?: string; src?: string; out?: string; cues?: number;
     render_overrides?: Overrides; preview?: PreviewResult; preview_rev?: number; capcut_dir?: string;
+    cut?: { from: string; video: string; spec: string; removed?: number[][]; duration?: number; new_duration?: number; history?: string[] };
     logo_detect?: { from_preset?: boolean; found?: number; note?: string; series?: string };
     suggest?: Suggest; suggest_rev?: number; suggest_title?: string;
   };

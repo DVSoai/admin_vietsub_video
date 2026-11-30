@@ -1,7 +1,7 @@
 // Khung app: kiểm tra đăng nhập → thanh bên + các trang.
 import { useCallback, useEffect, useState } from "react";
 import { HashRouter, NavLink, Navigate, Route, Routes } from "react-router-dom";
-import { CircleDot, Image, KeyRound, LogOut, Settings, Users, Workflow, Zap } from "lucide-react";
+import { CircleDot, FileText, Image, KeyRound, LogOut, Settings, Users, Workflow, Zap } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
@@ -18,6 +18,7 @@ import UsersPage from "@/pages/Users";
 import SettingsPage from "@/pages/Settings";
 import AiKeysPage from "@/pages/AiKeys";
 import LogosPage from "@/pages/Logos";
+import PromptsPage from "@/pages/Prompts";
 
 interface AuthState {
   needs_setup: boolean;
@@ -67,6 +68,7 @@ export default function App() {
                 <Route path="/users" element={isAdmin(user) ? <UsersPage /> : <Navigate to="/jobs" replace />} />
                 <Route path="/ai-keys" element={<AiKeysPage />} />
                 <Route path="/logos" element={<LogosPage />} />
+                <Route path="/prompts" element={<PromptsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/jobs" replace />} />
               </Routes>
@@ -85,6 +87,7 @@ function Sidebar({ user, onLogout }: { user: User; onLogout: () => void }) {
     { to: "/workflows", icon: Workflow, label: "Quy trình", show: true },
     { to: "/hooks", icon: Zap, label: "Hook", show: true },
     { to: "/users", icon: Users, label: "Người dùng", show: isAdmin(user) },
+    { to: "/prompts", icon: FileText, label: "Prompt dịch", show: true },
     { to: "/ai-keys", icon: KeyRound, label: "Key AI", show: true },
     { to: "/logos", icon: Image, label: "Logo kênh", show: true },
     { to: "/settings", icon: Settings, label: "Cài đặt", show: true },

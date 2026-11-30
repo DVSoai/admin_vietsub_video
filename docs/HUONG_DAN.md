@@ -77,6 +77,26 @@ Node này dùng nguồn AI đang bật trong vietsub_video. Muốn AI bắt chư
   5. Xuất.
 - Xuất xong, quay lại dashboard bấm **Duyệt** để đóng job. **Yêu cầu sửa** sẽ tạo lại gói, vd sau khi bạn sửa vùng hoặc đổi tốc độ.
 
+## 4b. Cắt bỏ đoạn không phải nội dung phim
+
+Video có đoạn giới thiệu phim khác ở cuối (hoặc quảng cáo ở đầu): mở job → thẻ **Cắt bỏ đoạn** → nhập `10:25-hết` (bỏ từ 10:25 tới cuối), `0-0:05` (bỏ 5 giây đầu), nhiều đoạn cách nhau dấu phẩy → **Cắt**.
+- Engine ra `<tên>_cat.mp4`, video gốc giữ nguyên; phụ đề gốc và phụ đề Việt tự dời giờ cho khớp.
+- Đang chờ duyệt: ảnh xem thử tạo lại ngay. Job đã xong / lỗi / dừng: tự chạy lại từ bước **Dò logo** (ra gói CapCut mới, cần duyệt khung hình lại).
+- Job đang chạy thì bấm **Dừng** trước. Chạy lại từ đầu vẫn dùng bản đã cắt.
+- Bình luận trên job chỉ là ghi chú, không tự sửa gì.
+
+## 4c. Nhắn AI sửa job
+
+Trang job có ô **Nhắn AI sửa job này**: gõ yêu cầu bằng lời, Enter để gửi. Ví dụ:
+- “Bỏ đoạn từ 10:25 tới hết, đó là giới thiệu phim khác”
+- “Logo sang góc trên trái, nhỏ hơn chút” · “Dải che phụ đề gốc cao hơn một chút”
+- “Câu 15 dịch lại cho tự nhiên hơn” · “Kỷ Bạch phải là Quý Bạch” (sửa cả tập và nhớ cho cả bộ phim)
+- “Dịch lại cả tập, xưng hô huynh muội” · “Nhớ 季白 dịch là Quý Bạch cho cả bộ”
+
+AI đọc phụ đề (gốc + dịch), cài đặt che / logo của job rồi **đề xuất** danh sách việc. Bấm **Làm** mới thực hiện, **Bỏ qua** nếu AI hiểu sai.
+Đang chờ duyệt thì ảnh xem thử tạo lại ngay; job đã xong thì tự chạy lại bước cần thiết (xem thử / gói CapCut).
+Cần key ở trang **Key AI**. AI không tự duyệt trừ khi bạn nói rõ “duyệt đi”.
+
 ## 5. Chỉnh quy trình (giọng đọc, tốc độ, bỏ bước)
 
 ![Quy trình Vietsub → Gói CapCut](anh/d05-quy-trinh-goi-capcut.png)
@@ -109,6 +129,17 @@ Node **Dò logo**: điền **đường dẫn logo `.png`** của bạn, góc, c�
 
 - Bật **Báo chờ duyệt** để Telegram gửi tin, kèm ảnh khi tới cổng *Duyệt khung hình*, với nút **✅ Duyệt / ✏ Sửa vùng**. Cần `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_IDS` trong `.env`, và Telegram ID của bạn ở trang **Người dùng**.
 - **Gửi thử** để kiểm tra. **Lần gửi gần đây** cho biết tin nào đã gửi, tin nào lỗi.
+
+## 6b. Trang Prompt dịch
+
+Dặn AI cách dịch cho chuẩn hơn:
+- **Prompt chung**: dùng cho mọi bộ phim. Bấm **Dùng mẫu tu tiên / huyền huyễn** để có sẵn quy tắc: phiên âm Hán Việt tên riêng, cảnh giới (Luyện Khí, Trúc Cơ, Kim Đan…), xưng hô sư tôn – đồ nhi, ta – ngươi… rồi sửa theo ý. Dòng bắt đầu bằng `#` là ghi chú, không gửi AI.
+- **Theo bộ phim**: chọn bộ phim (đúng tên ô *Bộ phim* khi tạo job):
+  - **Prompt riêng**: tên nhân vật chính, quan hệ, giọng điệu của phim.
+  - **Bảng thuật ngữ**: tiếng Trung → tiếng Việt, AI luôn dịch đúng như vậy (vd 季白 → Quý Bạch).
+  - **Bảng tên sai → đúng**: bước Kiểm tra tự sửa sau khi dịch (vd Kỷ Bạch → Quý Bạch).
+- Lưu thành file trong thư mục bộ phim, mọi tập của bộ dùng chung; áp dụng từ lần dịch tới (job đã dịch xong: bấm **Yêu cầu sửa** ở cổng duyệt phụ đề để dịch lại).
+- Ghi chú khi bấm **Yêu cầu sửa** ở cổng duyệt phụ đề cũng gửi cho AI lúc dịch lại.
 
 ## 7. Trang Key AI
 

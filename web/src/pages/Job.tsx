@@ -18,6 +18,8 @@ import { api, type JobFull, type LogLine, type NodeRun } from "@/api";
 import { isAdmin, useUser } from "@/auth";
 import { FramePreview } from "@/components/FramePreview";
 import { SuggestCard } from "@/components/SuggestCard";
+import { CutCard } from "@/components/CutCard";
+import { ChatCard } from "@/components/ChatCard";
 
 const RUN_TEXT: Record<string, string> = {
   done: "Xong", running: "Đang chạy", waiting: "Đang chờ duyệt", failed: "Lỗi", stopped: "Đã dừng",
@@ -127,8 +129,10 @@ export default function JobPage() {
           </Card>
 
           <FramePreview job={job} onChanged={reload} editable={!["running", "queued"].includes(s)} />
+          <CutCard job={job} onChanged={reload} />
           <SuggestCard job={job} />
           {s === "waiting" && <GateCard job={job} busy={busy} onDecide={(ok, note) => act(ok ? "approve" : "reject", { note }, ok ? "Đã duyệt — quy trình chạy tiếp" : "Đã yêu cầu sửa")} />}
+          <ChatCard job={job} onChanged={reload} />
           <Logs jobId={job.id} live={s === "running"} />
           <Activity job={job} onPosted={reload} />
         </div>
@@ -337,7 +341,7 @@ function Activity({ job, onPosted }: { job: JobFull; onPosted: () => void }) {
       <CardHeader><CardTitle>Hoạt động</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-4">
         <ol className="ml-3.5 flex flex-col border-l-2">
-          {job.events.map((e) => (
+          {job.events.filter((e) => !e.kind.startsWith("chat_")).map((e) => (
             <li key={e.id} className="relative flex gap-3 py-2 pl-5">
               <span className={cn("absolute -left-3.5 flex size-7 items-center justify-center rounded-full text-[10px] font-bold", avTone[e.kind] || "bg-primary text-primary-foreground")}>
                 {av(e.kind, e.actor)}

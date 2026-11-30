@@ -641,3 +641,157 @@ def test_member_khong_tai_logo(tmp_path):
     c.post("/api/auth/login", json={"username": "mem", "password": "matkhau123"}, headers=H)
     assert c.get("/api/logos").status_code == 200
     assert c.post("/api/logos", json={"data": base64.b64encode(PNG).decode()}, headers=H).status_code == 403
+
+
+# ---------------------------------------------------------------- cắt bỏ đoạn
+def test_cat_bo_doan_cuoi(tmp_path):
+    resp = preview_responses(tmp_path)
+    media = tmp_path / "m"
+    media.mkdir()
+    for f in ("tap1.mp4", "tap1.zh.srt", "tap1.vi.srt", "tap1_cat.mp4"):
+        (media / f).write_text("x", encoding="utf-8")
+    resp["download"] = {"video": str(media / "tap1.mp4"), "title": "T", "site": "Bilibili", "subs": [str(media / "tap1.zh.srt")]}
+    resp["translate"] = {"src": str(media / "tap1.zh.srt"), "vi": str(media / "tap1.vi.srt"), "cues": 3, "untranslated": []}
+
+    def cut(args):
+        if args[2] == "sai":
+            return EngineError("Không hiểu “sai”", 2)
+        return {"video": str(media / "tap1_cat.mp4"), "removed": [[625, 700]], "duration": 700, "new_duration": 625,
+                "subs": {str(media / "tap1.zh.srt"): str(media / "tap1_cat.zh.srt"),
+                         str(media / "tap1.vi.srt"): str(media / "tap1_cat.vi.srt")}}
+
+    resp["cut"] = cut
+    c, api, eng = make(tmp_path, resp)
+    login_admin(c)
+    jid = run_to_frame_gate(c, api)
+    assert c.post(f"/api/jobs/{jid}/cut", json={"remove": "sai"}, headers=H).status_code == 400
+    n_prev = sum(1 for cmd, _ in eng.calls if cmd == "preview")
+    r = c.post(f"/api/jobs/{jid}/cut", json={"remove": "10:25-hết"}, headers=H)
+    assert r.status_code == 200, r.text
+    assert eng.calls[-2][0] == "cut" and eng.calls[-2][1][:3] == [str(media / "tap1.mp4"), "--remove", "10:25-hết"]
+    v = api.db.job(jid)["vars"]
+    assert v["video"].endswith("tap1_cat.mp4") and v["vi"].endswith("tap1_cat.vi.srt") and v["src"].endswith("tap1_cat.zh.srt")
+    assert sum(1 for cmd, _ in eng.calls if cmd == "preview") == n_prev + 1 and api.db.job(jid)["state"] == "waiting"
+    # duyệt -> xong; cắt lại khi đã xong -> chạy lại từ Dò logo, dừng ở cổng duyệt khung hình
+    c.post(f"/api/jobs/{jid}/approve", json={}, headers=H)
+    api.runner.run_once()
+    assert api.db.job(jid)["state"] == "done"
+    r = c.post(f"/api/jobs/{jid}/cut", json={"remove": "0-5"}, headers=H)
+    assert "Dò logo" in r.json()["cut_message"] and api.db.job(jid)["state"] == "queued"
+    api.runner.run_once()
+    assert api.db.job(jid)["state"] == "waiting" and api.db.job(jid)["vars"]["cut"]["from"].endswith("tap1.mp4")
+    # chạy lại từ đầu: tải xong vẫn dùng bản đã cắt
+    c.post(f"/api/jobs/{jid}/close", json={}, headers=H)
+    api.db.update_job(jid, state="stopped")
+    c.post(f"/api/jobs/{jid}/restart", headers=H)
+    api.runner.run_once()
+    assert api.db.job(jid)["vars"]["video"].endswith("tap1_cat.mp4")
+
+
+# ---------------------------------------------------------------- prompt dịch
+def test_prompt_chung_bo_phim_va_ghi_chu_dich_lai(tmp_path):
+    seen = []
+
+    def translate(args):
+        i = args.index("--prompt") if "--prompt" in args else -1
+        seen.append(open(args[i + 1], encoding="utf-8").read() if i >= 0 else "")
+        return {"src": "D:/m/tap1.zh.srt", "vi": "D:/m/tap1.vi.srt", "cues": 3, "untranslated": []}
+
+    resp = ok_responses()
+    resp["translate"] = translate
+    c, api, eng = make(tmp_path, resp)
+    login_admin(c)
+    assert "Kim Đan" in c.get("/api/prompts").json()["template"]
+    c.put("/api/prompts/global", json={"text": "# ghi chú\nXưng hô huynh muội"}, headers=H)
+    r = c.put("/api/prompts/series/Quy Bach", json={
+        "prompt": "Nam chính tên Quý Bạch", "glossary": [{"src": "季白", "vi": "Quý Bạch"}, {"src": "", "vi": "bỏ"}],
+        "fixes": [{"wrong": "Kỷ Bạch", "right": "Quý Bạch"}]}, headers=H)
+    assert r.status_code == 200 and r.json()["glossary"] == [{"src": "季白", "vi": "Quý Bạch", "note": ""}]
+    d = tmp_path / "media" / "Quy Bach"
+    assert json.loads((d / "thuat_ngu.json").read_text(encoding="utf-8"))["terms"][0]["vi"] == "Quý Bạch"
+    assert json.loads((d / "sua_ten.json").read_text(encoding="utf-8"))["fix"][0]["right"] == "Quý Bạch"
+    assert c.get("/api/prompts").json()["global"].endswith("huynh muội")
+    job = c.post("/api/jobs", json={"link": "https://b23.tv/abc", "series": "Quy Bach", "workflow_id": mp4_wf(api)},
+                 headers=H).json()
+    api.runner.run_once()
+    assert "Xưng hô huynh muội" in seen[-1] and "Nam chính tên Quý Bạch" in seen[-1]
+    c.post(f"/api/jobs/{job['id']}/reject", json={"note": "Gọi nữ chính là sư tỷ"}, headers=H)
+    api.runner.run_once()
+    assert "Gọi nữ chính là sư tỷ" in seen[-1]
+    assert c.put("/api/prompts/series/..", json={}, headers=H).status_code in (400, 404, 405)
+    from server.prompts import film_dir
+    with pytest.raises(ValueError):
+        film_dir(tmp_path, "..")
+
+
+# ---------------------------------------------------------------- ô chat của job
+def test_chat_de_xuat_roi_moi_lam(tmp_path):
+    resp = preview_responses(tmp_path)
+    media = tmp_path / "m"
+    media.mkdir()
+    (media / "tap1.mp4").write_text("x", encoding="utf-8")
+    (media / "tap1_cat.mp4").write_text("x", encoding="utf-8")
+    srt_ = "1\r\n00:00:01,000 --> 00:00:02,000\r\n{}\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\n{}\r\n"
+    (media / "tap1.zh.srt").write_text(srt_.format("季白来了", "你好"), encoding="utf-8")
+    (media / "tap1.vi.srt").write_text(srt_.format("Kỷ Bạch tới rồi", "Xin chào"), encoding="utf-8-sig")
+    resp["download"] = {"video": str(media / "tap1.mp4"), "title": "T", "site": "Bilibili", "subs": []}
+    resp["translate"] = {"src": str(media / "tap1.zh.srt"), "vi": str(media / "tap1.vi.srt"), "cues": 2, "untranslated": []}
+    resp["cut"] = {"video": str(media / "tap1_cat.mp4"), "subs": {}, "removed": [[625, 700]], "duration": 700, "new_duration": 625}
+    answers = []
+    asked = []
+
+    def ask(args):
+        asked.append(open(args[args.index("--user-file") + 1], encoding="utf-8").read())
+        return {"text": answers.pop(0), "provider": "Groq"}
+
+    resp["ask"] = ask
+    c, api, eng = make(tmp_path, resp)
+    login_admin(c)
+    jid = run_to_frame_gate(c, api)
+    answers.append('```json\n{"reply": "Sẽ đổi logo và cắt đoạn cuối", "actions": ['
+                   '{"type": "logo", "pos": "tl"}, {"type": "cut", "remove": "10:25-hết"}, {"type": "xoa_het"},'
+                   '{"type": "edit_line", "n": 2, "text": "Chào huynh"}, {"type": "fix_name", "wrong": "Kỷ Bạch", "right": "Quý Bạch"}]}\n```')
+    r = c.post(f"/api/jobs/{jid}/chat", json={"message": "logo sang trái, bỏ từ 10:25, câu 2 gọi huynh, Kỷ Bạch là Quý Bạch"},
+               headers=H)
+    assert r.status_code == 200, r.text
+    plan = r.json()
+    assert [a["type"] for a in plan["actions"]] == ["logo", "cut", "edit_line", "fix_name"]
+    assert "季白来了 | Kỷ Bạch tới rồi" in asked[-1]                     # AI thấy phụ đề gốc | dịch
+    assert not any(cmd == "cut" for cmd, _ in eng.calls)                 # chưa làm gì khi chưa bấm Làm
+    n_prev = sum(1 for cmd, _ in eng.calls if cmd == "preview")
+    r = c.post(f"/api/jobs/{jid}/chat/apply", json={"id": plan["id"]}, headers=H)
+    assert r.status_code == 200 and not r.json()["failed"], r.text
+    v = api.db.job(jid)["vars"]
+    assert v["render_overrides"]["logo"]["pos"] == "tl" and v["video"].endswith("tap1_cat.mp4")
+    vi = (media / "tap1.vi.srt").read_text(encoding="utf-8-sig")
+    assert "Chào huynh" in vi and "Quý Bạch tới rồi" in vi
+    assert sum(1 for cmd, _ in eng.calls if cmd == "preview") > n_prev
+    assert c.post(f"/api/jobs/{jid}/chat/apply", json={"id": plan["id"]}, headers=H).status_code == 409   # không làm 2 lần
+    # AI trả lời không phải JSON -> chỉ là câu trả lời, không có việc
+    answers.append("Bạn muốn cắt từ phút nào?")
+    r = c.post(f"/api/jobs/{jid}/chat", json={"message": "cắt đi"}, headers=H).json()
+    assert r["actions"] == [] and "phút nào" in r["reply"]
+    kinds = [e["kind"] for e in c.get(f"/api/jobs/{jid}").json()["events"]]
+    assert kinds.count("chat_user") == 2 and "chat_done" in kinds
+
+
+def test_chat_dich_lai_o_cong_duyet_phu_de(tmp_path):
+    seen = []
+
+    def translate(args):
+        i = args.index("--prompt") if "--prompt" in args else -1
+        seen.append(open(args[i + 1], encoding="utf-8").read() if i >= 0 else "")
+        return {"src": "D:/m/tap1.zh.srt", "vi": "D:/m/tap1.vi.srt", "cues": 3, "untranslated": []}
+
+    resp = ok_responses()
+    resp["translate"] = translate
+    resp["ask"] = {"text": '{"reply": "Dịch lại", "actions": [{"type": "retranslate", "note": "xưng hô huynh muội"}]}'}
+    c, api, eng = make(tmp_path, resp)
+    login_admin(c)
+    job = c.post("/api/jobs", json={"link": "https://b23.tv/abc", "workflow_id": mp4_wf(api)}, headers=H).json()
+    api.runner.run_once()
+    assert api.db.job(job["id"])["state"] == "waiting"
+    plan = c.post(f"/api/jobs/{job['id']}/chat", json={"message": "dịch lại, xưng huynh muội"}, headers=H).json()
+    c.post(f"/api/jobs/{job['id']}/chat/apply", json={"id": plan["id"]}, headers=H)
+    api.runner.run_once()
+    assert "xưng hô huynh muội" in seen[-1]

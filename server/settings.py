@@ -32,6 +32,7 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8787
     workers: int = 1                 # số job chạy song song (1 GPU thì để 1)
+    max_episodes: int = 100          # một link nhiều tập: tối đa bấy nhiêu job một lần
     cookie_secure: bool = False      # True khi chạy sau HTTPS (cookie chỉ gửi qua https)
     telegram_token: str = ""
     telegram_chat_ids: list[int] = field(default_factory=list)   # allowlist theo user/chat ID dạng số
@@ -70,6 +71,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         host=e.get("HOST", "127.0.0.1"),
         port=int(e.get("PORT", "8787")),
         workers=max(1, int(e.get("WORKERS", "1"))),
+        max_episodes=max(1, int(e.get("MAX_EPISODES", "100"))),
         cookie_secure=e.get("COOKIE_SECURE", "0") in ("1", "true", "yes"),
         telegram_token=e.get("TELEGRAM_BOT_TOKEN", ""),
         telegram_chat_ids=chats,

@@ -12,6 +12,8 @@ import threading
 import urllib.error
 import urllib.request
 
+from fastapi import HTTPException
+
 LINK_RE = re.compile(r"https?://\S+")
 
 
@@ -74,8 +76,15 @@ class TelegramBot:
             return self.reply(chat, "Không thấy link trong tin nhắn.")
         note = (text[:m.start()] + text[m.end():]).strip()
         sender = (msg.get("from") or {})
-        job = self.api.create_job_from_bot(m.group(0), note, sender.get("id"), sender.get("first_name") or "Telegram")
-        self.reply(chat, f"Đã nhận job #{job['id']}: {job['title']} — đang vào hàng chờ.")
+        try:
+            jobs, info = self.api.create_job_from_bot(m.group(0), note, sender.get("id"), sender.get("first_name") or "Telegram")
+        except HTTPException as e:
+            return self.reply(chat, f"Không tạo được job: {e.detail}")
+        if len(jobs) == 1:
+            return self.reply(chat, f"Đã nhận job #{jobs[0]['id']}: {jobs[0]['title']} — đang vào hàng chờ.")
+        total = len(info.get("episodes") or [])
+        self.reply(chat, f"Đã nhận “{jobs[0]['series']}”: {len(jobs)}/{total} tập → job #{jobs[0]['id']}–#{jobs[-1]['id']}, "
+                         "chạy lần lượt. Chỉ muốn vài tập thì gửi kèm vd “tập 1-10”.")
 
     def _on_button(self, cq: dict):
         data = cq.get("data") or ""

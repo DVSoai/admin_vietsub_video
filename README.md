@@ -43,7 +43,7 @@ Telegram ◀──── bot / thông báo ─────┘
 | Thứ | Vì sao |
 |---|---|
 | Windows 10/11, **Python 3.11+** | chạy server dashboard |
-| Repo **vietsub_video**, nhánh có `app/cli.py` (từ `feat/cli`) | engine làm tải / dịch / xuất. Chạy được `python main.py` và đã nhập key AI trong app |
+| Repo **vietsub_video**, nhánh có `app/cli.py` (từ `feat/cli`) | engine làm tải / dịch / xuất. Chạy được `python main.py`. Key AI thêm ở trang **Key AI** của dashboard (hoặc trong app) |
 | **Node.js LTS** (chỉ khi build giao diện) | build giao diện React một lần. Chạy dashboard thì không cần Node |
 | (tuỳ chọn) Bot Telegram | tạo job bằng link và bấm duyệt từ điện thoại |
 
@@ -96,6 +96,7 @@ cd web && npm install && npm run build && cd ..
 | `HOST`, `PORT` | `127.0.0.1`, `8787` | chỉ nghe trên máy này |
 | `COOKIE_SECURE` | `0` | đặt `1` khi chạy sau HTTPS |
 | `WORKERS` | `1` | số job chạy song song (máy một GPU thì để 1) |
+| `MAX_EPISODES` | `100` | một link nhiều tập tạo tối đa bấy nhiêu job một lần |
 | `TELEGRAM_BOT_TOKEN` | — | token bot từ @BotFather |
 | `TELEGRAM_CHAT_IDS` | — | ID **dạng số** của các chat được phép, cách nhau bằng dấu phẩy |
 | `WEBHOOK_SECRET` | — | khoá ký HMAC cho hook webhook |
@@ -106,6 +107,7 @@ cd web && npm install && npm run build && cd ..
 - Bấm **Job mới từ link** và điền:
   - **Link**: Bilibili / Douyin…
   - **Tên** và **Bộ phim**: các tập cùng bộ phim nằm chung một thư mục, nên dùng chung `thuat_ngu.json` (thuật ngữ) và `sua_ten.json` (tên sai → đúng).
+  - **Tập**: link có nhiều tập (video nhiều phần P1, P2… hoặc tuyển tập 合集) thì **mỗi tập thành một job**, chạy lần lượt. Để trống = cả bộ; `1-10`, `1,3,5` = chỉ các tập đó; `này` = chỉ tập trong link. Bộ phim để trống thì lấy tên tuyển tập.
   - **Nhãn** và **ghi chú**.
 - Job vào hàng chờ và chạy theo quy trình. Danh sách job hiện:
   - thanh tiến trình theo từng bước;
@@ -130,6 +132,9 @@ cd web && npm install && npm run build && cd ..
 Mỗi hook có dạng **khi sự kiện → làm việc**. Ví dụ `gate.waiting → gửi Telegram có nút Duyệt`, hay `job.done → gọi webhook n8n`.
 - Có thể lọc theo nhãn job hoặc theo loại node.
 - Có công tắc bật/tắt, nút **Gửi thử**, và bảng **lần gửi gần đây**.
+
+### Key AI
+- Trang **Key AI**: link lấy key miễn phí của từng nhà, dán key là engine thử rồi lưu + bật; bật/tắt, đổi model, xoá, thử key. Key lưu trong `settings.json` của engine (mã hoá DPAPI), dashboard chỉ thấy 4 ký tự cuối.
 
 ## 5. Quy trình mẫu
 
@@ -227,7 +232,7 @@ Chi tiết tham số, dữ liệu mỗi node ghi vào `vars`, và cách thêm lo
 4. Vào **Người dùng** và điền **Telegram ID** cho từng tài khoản được phép **bấm Duyệt** trên Telegram.
 5. Vào **Hook** và bật *Báo chờ duyệt*, *Báo job xong*.
 
-Cách dùng: gửi cho bot một tin có link (kèm ghi chú nếu muốn), bot tạo job. Khi job tới cổng duyệt, bot gửi tin có nút **✅ Duyệt / ✏ Yêu cầu sửa**. Lệnh `/jobs` liệt kê các job đang mở.
+Cách dùng: gửi cho bot một tin có link (kèm ghi chú nếu muốn), bot tạo job. Link nhiều tập thì mỗi tập một job; chỉ muốn vài tập thì viết kèm, vd `https://b23.tv/xxx tập 1-10 sư tôn` (phần còn lại là ghi chú). Khi job tới cổng duyệt, bot gửi tin có nút **✅ Duyệt / ✏ Yêu cầu sửa**. Lệnh `/jobs` liệt kê các job đang mở.
 
 Webhook gửi `POST` JSON `{"event", "job", "node", …}`. Nếu đặt `WEBHOOK_SECRET`, request kèm header `X-Vietsub-Signature: sha256=<HMAC của body>`.
 
@@ -294,7 +299,7 @@ Quy ước code, đặt tên, commit: [docs/QUY_UOC.md](docs/QUY_UOC.md). Kiến
 | Server không chạy, báo *Tài khoản admin trong .env không hợp lệ* | `ADMIN_PASSWORD` quá ngắn hoặc chỉ toàn số / toàn chữ, hoặc mới đặt một trong hai biến `ADMIN_*` |
 | Quên mật khẩu admin | sửa `ADMIN_PASSWORD` trong `.env` rồi khởi động lại |
 | Engine lỗi *No module named …* | `ENGINE_PYTHON` đang trỏ tới python không có thư viện của engine. Trỏ tới python bạn dùng để chạy `python main.py` của vietsub_video |
-| Job lỗi *Chưa nhập API key* (mã 3) | mở app Subtitle Translator → Cài đặt AI → thêm key, rồi bấm **Chạy lại từ bước dở** |
+| Job lỗi *Chưa nhập API key* (mã 3) | trang **Key AI** → lấy key miễn phí, dán vào **Thêm key**, rồi bấm **Chạy lại từ bước dở** |
 | *Không giải mã được key* | dashboard đang chạy dưới tài khoản Windows khác với app. Chạy cùng tài khoản |
 | Douyin lỗi khi tải | trong node **Tải video**, chọn *Cookie trình duyệt* = firefox / edge / chrome (trình duyệt đã đăng nhập Douyin) |
 | Bilibili không lấy được phụ đề có sẵn | đăng nhập Bilibili trong app (tab Tìm & tải). Không có phụ đề thì bước Dịch tự nghe giọng |

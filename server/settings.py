@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -37,10 +36,24 @@ class Settings:
     telegram_token: str = ""
     telegram_chat_ids: list[int] = field(default_factory=list)   # allowlist theo user/chat ID dạng số
     webhook_secret: str = ""         # ký HMAC cho hook gọi webhook
+    admin_username: str = ""         # TẠM: tài khoản admin khai trong .env (sau này chuyển hẳn sang lưu trên server)
+    admin_password: str = ""
+    admin_display_name: str = ""
 
     @property
     def db_path(self) -> Path:
         return self.data_dir / "dashboard.db"
+
+
+def default_engine_python(engine_dir: Path) -> str:
+    """Python chạy engine khi .env không ghi ENGINE_PYTHON: venv riêng của engine nếu có, không thì `python` trên PATH.
+
+    Không dùng python của .venv dashboard vì nó không có thư viện của engine (requests, PySide6…)."""
+    for sub in (".venv", "venv", "env"):
+        exe = engine_dir / sub / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        if exe.exists():
+            return str(exe)
+    return "python" if os.name == "nt" else "python3"
 
 
 def load_settings(env: dict[str, str] | None = None) -> Settings:
@@ -51,7 +64,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     chats = [int(x) for x in (e.get("TELEGRAM_CHAT_IDS") or "").replace(";", ",").split(",") if x.strip().lstrip("-").isdigit()]
     return Settings(
         engine_dir=engine_dir,
-        engine_python=e.get("ENGINE_PYTHON") or sys.executable,
+        engine_python=(e.get("ENGINE_PYTHON") or "").strip() or default_engine_python(engine_dir),
         data_dir=data_dir,
         media_dir=media_dir,
         host=e.get("HOST", "127.0.0.1"),
@@ -61,4 +74,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         telegram_token=e.get("TELEGRAM_BOT_TOKEN", ""),
         telegram_chat_ids=chats,
         webhook_secret=e.get("WEBHOOK_SECRET", ""),
+        admin_username=(e.get("ADMIN_USERNAME") or "").strip(),
+        admin_password=e.get("ADMIN_PASSWORD") or "",
+        admin_display_name=(e.get("ADMIN_DISPLAY_NAME") or "").strip(),
     )

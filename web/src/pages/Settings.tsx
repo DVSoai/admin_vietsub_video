@@ -92,7 +92,7 @@ function Row({ k, v }: { k: string; v: ReactNode }) {
 }
 
 function ChangePassword() {
-  const { logout } = useUser();
+  const { logout, user } = useUser();
   const [f, setF] = useState({ old: "", new: "", new2: "" });
   const [err, setErr] = useState("");
   async function submit(e: FormEvent) {
@@ -106,6 +106,17 @@ function ChangePassword() {
     } catch (e2) {
       setErr((e2 as Error).message);
     }
+  }
+  if (user.source === "env") {
+    return (
+      <Card>
+        <CardHeader><CardTitle>Đổi mật khẩu</CardTitle></CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          Tài khoản <b className="text-foreground">{user.username}</b> đang khai trong file <code className="font-mono">.env</code> (tạm thời).
+          Muốn đổi mật khẩu: sửa <code className="font-mono">ADMIN_PASSWORD</code> trong <code className="font-mono">.env</code> rồi khởi động lại dashboard.
+        </CardContent>
+      </Card>
+    );
   }
   return (
     <Card>

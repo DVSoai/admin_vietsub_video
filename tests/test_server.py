@@ -19,7 +19,8 @@ H = {"X-Requested-With": "vietsub-admin"}
 
 def make(tmp_path, responses=None, env=None, http=None):
     s = load_settings({"DATA_DIR": str(tmp_path / "data"), "MEDIA_DIR": str(tmp_path / "media"),
-                       "TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_IDS": "", "WEBHOOK_SECRET": "", **(env or {})})
+                       "TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_IDS": "", "WEBHOOK_SECRET": "",
+                       "ADMIN_USERNAME": "", "ADMIN_PASSWORD": "", "ADMIN_DISPLAY_NAME": "", **(env or {})})
     eng = FakeEngine(responses or {})
     app = create_app(s, engine=eng, http=http, start_threads=False)
     c = TestClient(app)
@@ -101,6 +102,50 @@ def test_khong_ha_quyen_admin_cuoi(tmp_path):
     me = login_admin(c)
     r = c.patch(f"/api/users/{me['id']}", json={"role": "member"}, headers=H)
     assert r.status_code == 400
+
+
+ENV_ADMIN = {"ADMIN_USERNAME": "boss", "ADMIN_PASSWORD": "envpass123", "ADMIN_DISPLAY_NAME": "Chủ kênh"}
+
+
+def test_admin_trong_env_dang_nhap_duoc(tmp_path):
+    c, api, _ = make(tmp_path, env=ENV_ADMIN)
+    st = c.get("/api/auth/state").json()
+    assert st["needs_setup"] is False                                        # không hiện trang tạo admin
+    assert c.post("/api/auth/setup", json={"username": "x", "password": "matkhau123"}, headers=H).status_code == 409
+    r = c.post("/api/auth/login", json={"username": "boss", "password": "envpass123"}, headers=H)
+    assert r.status_code == 200 and r.json()["user"]["role"] == "admin" and r.json()["user"]["source"] == "env"
+    assert c.get("/api/system").json()["admin_from_env"] is True
+
+
+def test_admin_env_khong_sua_duoc_tren_giao_dien(tmp_path):
+    c, api, _ = make(tmp_path, env=ENV_ADMIN)
+    me = c.post("/api/auth/login", json={"username": "boss", "password": "envpass123"}, headers=H).json()["user"]
+    assert c.post("/api/auth/password", json={"old": "envpass123", "new": "khac12345"}, headers=H).status_code == 400
+    assert c.post(f"/api/users/{me['id']}/password", json={"new": "khac12345"}, headers=H).status_code == 400
+    assert c.patch(f"/api/users/{me['id']}", json={"role": "member"}, headers=H).status_code == 400
+    other = c.post("/api/users", json={"username": "phu", "password": "matkhau456", "role": "admin"}, headers=H).json()
+    c.post("/api/auth/logout", headers=H)
+    c.post("/api/auth/login", json={"username": "phu", "password": "matkhau456"}, headers=H)
+    assert c.delete(f"/api/users/{me['id']}", headers=H).status_code == 400     # admin khác cũng không xoá được
+    assert other["source"] == "db"
+
+
+def test_doi_mat_khau_trong_env_roi_khoi_dong_lai(tmp_path):
+    c, api, _ = make(tmp_path, env=ENV_ADMIN)
+    assert c.post("/api/auth/login", json={"username": "boss", "password": "envpass123"}, headers=H).status_code == 200
+    api.db.close()
+    c2, api2, _ = make(tmp_path, env={**ENV_ADMIN, "ADMIN_PASSWORD": "moi456789"})   # khởi động lại, cùng database
+    assert api2.db.one("SELECT COUNT(*) AS n FROM sessions")["n"] == 0             # phiên cũ bị xoá khi đổi mật khẩu .env
+    assert c2.post("/api/auth/login", json={"username": "boss", "password": "envpass123"}, headers=H).status_code == 401
+    assert c2.post("/api/auth/login", json={"username": "boss", "password": "moi456789"}, headers=H).status_code == 200
+    assert api2.db.one("SELECT COUNT(*) AS n FROM users")["n"] == 1
+
+
+def test_admin_env_mat_khau_yeu_thi_khong_chay(tmp_path):
+    with pytest.raises(RuntimeError, match="không hợp lệ"):
+        make(tmp_path, env={"ADMIN_USERNAME": "boss", "ADMIN_PASSWORD": "123"})
+    with pytest.raises(RuntimeError, match="cả ADMIN_USERNAME"):
+        make(tmp_path / "b", env={"ADMIN_USERNAME": "boss"})
 
 
 # ---------------------------------------------------------------- quy trình

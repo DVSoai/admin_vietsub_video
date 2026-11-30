@@ -107,6 +107,15 @@ class Api:
         self.runner = Runner(self.db, self.executor, settings.workers)
         self.bot = TelegramBot(settings, self)
         seed(self.db, bool(settings.telegram_token and settings.telegram_chat_ids))
+        self.env_admin = None
+        if settings.admin_username or settings.admin_password:
+            if not (settings.admin_username and settings.admin_password):
+                raise RuntimeError("Cần đặt cả ADMIN_USERNAME và ADMIN_PASSWORD trong .env (hoặc bỏ trống cả hai)")
+            try:
+                self.env_admin = self.auth.sync_env_admin(settings.admin_username, settings.admin_password,
+                                                          settings.admin_display_name)
+            except AuthError as e:
+                raise RuntimeError(f"Tài khoản admin trong .env không hợp lệ: {e}") from e
         self._engine_info: tuple[float, dict] | None = None
         if start_threads:
             self.runner.start()
@@ -229,6 +238,8 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
 
     @app.post("/api/auth/setup")
     def auth_setup(data: SetupIn, request: Request, response: Response):
+        if api.env_admin:
+            raise HTTPException(409, "Tài khoản admin đặt trong file .env, hãy đăng nhập bằng tài khoản đó")
         api.auth.setup_first_admin(data.username, data.password, data.display_name)
         token, user = api.auth.login(data.username, data.password, request.client.host if request.client else "",
                                      request.headers.get("user-agent", ""))
@@ -295,6 +306,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
             "telegram": {"configured": bool(s.telegram_token), "chats": len(s.telegram_chat_ids),
                          "bot_running": api.bot.alive, "last_error": api.db.meta_get("bot_last_error")},
             "webhook_signed": bool(s.webhook_secret),
+            "admin_from_env": bool(api.env_admin),
         }
 
     @app.get("/api/node-types")

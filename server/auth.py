@@ -61,8 +61,13 @@ def _token_hash(token: str) -> str:
 def public_user(u: dict | None) -> dict | None:
     if not u:
         return None
-    return {k: u.get(k) for k in ("id", "username", "display_name", "role", "active", "telegram_id",
-                                  "created_at", "last_login")}
+    out = {k: u.get(k) for k in ("id", "username", "display_name", "role", "active", "telegram_id",
+                                 "created_at", "last_login")}
+    out["source"] = u.get("source") or "db"
+    return out
+
+
+ENV_LOCKED = "Tài khoản này khai trong file .env — sửa ADMIN_USERNAME / ADMIN_PASSWORD ở .env rồi khởi động lại dashboard"
 
 
 class Auth:
@@ -88,6 +93,36 @@ class Auth:
                              created_at=time.time())
         return public_user(self.db.one("SELECT * FROM users WHERE id=?", (uid,)))
 
+    def sync_env_admin(self, username: str, password: str, display_name: str = "") -> dict:
+        """TẠM (sau này bỏ): đảm bảo tài khoản admin khai trong .env có trong database và khớp mật khẩu .env.
+
+        Gọi mỗi lần khởi động. Tài khoản có source='env' nên giao diện không cho đổi mật khẩu / hạ quyền / xoá."""
+        if not USERNAME_RE.match(username):
+            raise AuthError("ADMIN_USERNAME trong .env: 3–32 ký tự, chỉ chữ, số, dấu . _ -", 400)
+        check_password_rules(password)
+        with self.db.lock:
+            u = self.db.one("SELECT * FROM users WHERE username=?", (username,))
+            if not u:
+                uid = self.db.insert("users", username=username, display_name=display_name or username,
+                                     pw_hash=hash_password(password), role="admin", active=1, source="env",
+                                     created_at=time.time())
+                return public_user(self.db.one("SELECT * FROM users WHERE id=?", (uid,)))
+            cols: dict = {"role": "admin", "active": 1, "source": "env"}
+            if display_name:
+                cols["display_name"] = display_name
+            if not verify_password(password, u["pw_hash"]):
+                cols["pw_hash"] = hash_password(password)
+                self.db.x("DELETE FROM sessions WHERE user_id=?", (u["id"],))   # đổi mật khẩu .env -> đăng xuất mọi nơi
+            self.db.update("users", u["id"], **cols)
+            # tài khoản .env cũ (đã đổi sang tên khác) thì trả về thành tài khoản thường
+            self.db.x("UPDATE users SET source='db' WHERE source='env' AND id<>?", (u["id"],))
+            return public_user(self.db.one("SELECT * FROM users WHERE id=?", (u["id"],)))
+
+    def _guard_env(self, user_id: int):
+        u = self.db.one("SELECT source FROM users WHERE id=?", (user_id,))
+        if u and u["source"] == "env":
+            raise AuthError(ENV_LOCKED, 400)
+
     def setup_first_admin(self, username: str, password: str, display_name: str = "") -> dict:
         with self.db.lock:                       # chỉ người đầu tiên tạo được, tránh 2 người cùng bấm
             if self.has_users():
@@ -95,6 +130,7 @@ class Auth:
             return self.create_user(username, password, "admin", display_name)
 
     def set_password(self, user_id: int, password: str):
+        self._guard_env(user_id)
         check_password_rules(password)
         self.db.update("users", user_id, pw_hash=hash_password(password))
         self.db.x("DELETE FROM sessions WHERE user_id=?", (user_id,))     # đăng xuất mọi nơi
@@ -108,6 +144,9 @@ class Auth:
         u = self.db.one("SELECT * FROM users WHERE id=?", (user_id,))
         if not u:
             raise AuthError("Không có người dùng này", 404)
+        if u["source"] == "env" and (("role" in allowed and allowed["role"] != "admin")
+                                     or ("active" in allowed and not allowed["active"])):
+            raise AuthError(ENV_LOCKED, 400)
         demote = u["role"] == "admin" and (allowed.get("role", "admin") != "admin" or allowed.get("active", 1) in (0, False))
         if demote and self._admin_count() <= 1:
             raise AuthError("Phải còn ít nhất một admin đang hoạt động", 400)
@@ -122,6 +161,7 @@ class Auth:
         u = self.db.one("SELECT * FROM users WHERE id=?", (user_id,))
         if not u:
             raise AuthError("Không có người dùng này", 404)
+        self._guard_env(user_id)
         if u["role"] == "admin" and u["active"] and self._admin_count() <= 1:
             raise AuthError("Không xoá được admin cuối cùng", 400)
         self.db.x("DELETE FROM users WHERE id=?", (user_id,))

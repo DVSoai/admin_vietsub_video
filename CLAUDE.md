@@ -26,7 +26,13 @@ All user-facing text, docs, test names and commit messages are in **Vietnamese**
   - Password hashing with scrypt; session tokens live in the `vs_session` cookie (HttpOnly, SameSite=Strict), and the DB stores only their sha256.
   - Roles are `admin` / `member`. Use `current_user` / `admin_user` dependencies on every route.
   - Every non-GET `/api` request must carry `X-Requested-With: vietsub-admin` (CSRF guard middleware). The web client adds it in `web/src/api.ts`.
-  - First run: `POST /api/auth/setup` creates the only admin.
+  - TEMPORARY: the admin account is defined in `.env` (`ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_DISPLAY_NAME`).
+    - At startup, `Auth.sync_env_admin()` creates or updates it in the DB with `users.source='env'`, rehashes the password if `.env` changed, and drops its sessions.
+    - The API refuses to change its password, role or active flag, or delete it (`ENV_LOCKED`).
+    - `/api/auth/setup` returns 409.
+    - The user plans to move accounts fully server-side later. Keep the env path isolated so it can be removed.
+  - Without env admin: first run `POST /api/auth/setup` creates the only admin.
+  - Tests must blank `ADMIN_*` (see `make()` in `tests/test_server.py`) so a developer's real `.env` doesn't leak in.
 - **Workflow engine** (`workflow.py`):
   - The graph is `{nodes:[{id,type,name,x,y,params}], edges:[{from,port,to}], notes:[...]}`. `validate()` runs before every save and every run.
   - `Executor.run(job_id)` walks the graph from the trigger matching `job.source`. Each node returns `Result(port, output, vars, wait)`, and `vars` merge into `job.vars`.

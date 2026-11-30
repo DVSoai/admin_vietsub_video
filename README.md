@@ -51,7 +51,7 @@ Telegram ◀──── bot / thông báo ─────┘
 ```powershell
 git clone https://github.com/DVSoai/admin_vietsub_video.git
 cd admin_vietsub_video
-copy .env.example .env        # rồi mở .env, sửa ENGINE_DIR trỏ tới thư mục vietsub_video
+copy .env.example .env        # rồi mở .env: điền ADMIN_PASSWORD, sửa ENGINE_DIR trỏ tới thư mục vietsub_video
 run.bat
 ```
 
@@ -61,7 +61,14 @@ run.bat
 2. Build giao diện vào `web/dist`, nếu chưa có (cần Node.js).
 3. Chạy server ở <http://127.0.0.1:8787>.
 
-Mở trình duyệt vào địa chỉ đó. **Lần đầu**, trang yêu cầu **tạo tài khoản admin**. Sau đó vào **Cài đặt** và bấm **Kiểm tra lại engine**: phải thấy trạng thái *Sẵn sàng*, danh sách nguồn AI và ffmpeg.
+Mở trình duyệt vào địa chỉ đó và **đăng nhập bằng `ADMIN_USERNAME` / `ADMIN_PASSWORD` trong `.env`**. Sau đó vào **Cài đặt** và bấm **Kiểm tra lại engine**: phải thấy trạng thái *Sẵn sàng*, danh sách nguồn AI và ffmpeg.
+
+> **Tài khoản admin hiện tạm đặt trong `.env`.**
+> - Mỗi lần khởi động, server tạo tài khoản đó trong database, hoặc cập nhật nó cho khớp với `.env`.
+> - Muốn đổi mật khẩu: sửa `ADMIN_PASSWORD` rồi khởi động lại. Mọi phiên đăng nhập cũ của tài khoản đó bị đăng xuất.
+> - Trên giao diện, tài khoản này có nhãn **.env** và không đổi mật khẩu, hạ quyền hay xoá được.
+> - Tài khoản thành viên khác vẫn tạo ở trang **Người dùng** và lưu trong database.
+> - Sau này chuyển hẳn sang lưu tài khoản trên server: bỏ trống `ADMIN_USERNAME` và `ADMIN_PASSWORD`. Khi đó lần đầu mở web sẽ có trang **tạo tài khoản admin**.
 
 Chạy tay, không dùng `run.bat`:
 
@@ -76,8 +83,10 @@ cd web && npm install && npm run build && cd ..
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | — | **tạm thời**: tài khoản admin đăng nhập dashboard (mật khẩu ≥ 8 ký tự, có chữ và số). Phải đặt cả hai hoặc bỏ trống cả hai |
+| `ADMIN_DISPLAY_NAME` | = tên đăng nhập | tên hiển thị của admin |
 | `ENGINE_DIR` | `..\vs\vietsub_video` | thư mục repo engine (có `app/cli.py`) |
-| `ENGINE_PYTHON` | python đang chạy dashboard | python có đủ thư viện của engine. Engine dùng venv riêng thì trỏ tới `...\venv\Scripts\python.exe` của nó |
+| `ENGINE_PYTHON` | venv của engine (`ENGINE_DIR\.venv`, `\venv`) nếu có, không thì `python` trên PATH | python có đủ thư viện của engine, **không phải** `.venv` của dashboard |
 | `MEDIA_DIR` | `%USERPROFILE%\Videos\vietsub_jobs` | nơi lưu video / phụ đề, mỗi **bộ phim** một thư mục con |
 | `DATA_DIR` | `.\data` | database `dashboard.db` |
 | `HOST`, `PORT` | `127.0.0.1`, `8787` | chỉ nghe trên máy này |
@@ -176,7 +185,9 @@ Webhook gửi `POST` JSON `{"event", "job", "node", …}`. Nếu đặt `WEBHOOK
 
 ## 8. Tài khoản và bảo mật
 
-- **Bắt buộc đăng nhập**, không có chế độ khách. Người đầu tiên mở dashboard tạo tài khoản admin, chỉ làm được một lần.
+- **Bắt buộc đăng nhập**, không có chế độ khách.
+  - Hiện tại tài khoản admin khai trong `.env` (`ADMIN_USERNAME` / `ADMIN_PASSWORD`), mật khẩu vẫn được băm trước khi lưu vào database.
+  - Nếu `.env` không khai, người đầu tiên mở dashboard tạo tài khoản admin; việc này chỉ làm được một lần.
 - **Admin**: quy trình, hook, người dùng, xoá job.
 - **Thành viên**: xem, tạo job, duyệt / yêu cầu sửa, bình luận, dừng / chạy lại job.
 - **Mật khẩu**: băm bằng scrypt, cần ít nhất 8 ký tự, có cả chữ và số.
@@ -232,6 +243,9 @@ Quy ước code, đặt tên, commit: [docs/QUY_UOC.md](docs/QUY_UOC.md). Kiến
 | Hiện tượng | Cách xử lý |
 |---|---|
 | Cài đặt → engine *Lỗi: Không thấy …/app/cli.py* | `ENGINE_DIR` sai, hoặc repo vietsub_video chưa ở nhánh có CLI (`git checkout feat/cli` hoặc nhánh `main` sau khi đã merge) |
+| Server không chạy, báo *Tài khoản admin trong .env không hợp lệ* | `ADMIN_PASSWORD` quá ngắn hoặc chỉ toàn số / toàn chữ, hoặc mới đặt một trong hai biến `ADMIN_*` |
+| Quên mật khẩu admin | sửa `ADMIN_PASSWORD` trong `.env` rồi khởi động lại |
+| Engine lỗi *No module named …* | `ENGINE_PYTHON` đang trỏ tới python không có thư viện của engine. Trỏ tới python bạn dùng để chạy `python main.py` của vietsub_video |
 | Job lỗi *Chưa nhập API key* (mã 3) | mở app Subtitle Translator → Cài đặt AI → thêm key, rồi bấm **Chạy lại từ bước dở** |
 | *Không giải mã được key* | dashboard đang chạy dưới tài khoản Windows khác với app. Chạy cùng tài khoản |
 | Douyin lỗi khi tải | trong node **Tải video**, chọn *Cookie trình duyệt* = firefox / edge / chrome (trình duyệt đã đăng nhập Douyin) |

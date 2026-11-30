@@ -59,10 +59,11 @@ export default function UsersPage() {
               <TableRow key={u.id}>
                 <TableCell className="pl-4">
                   <b>{u.display_name}</b> <span className="font-mono text-xs text-muted-foreground">@{u.username}</span>{" "}
-                  {u.id === me.id && <LabelChip>bạn</LabelChip>}
+                  {u.id === me.id && <LabelChip>bạn</LabelChip>}{" "}
+                  {u.source === "env" && <span title="Tài khoản khai trong file .env — đổi mật khẩu ở .env rồi khởi động lại"><LabelChip>.env</LabelChip></span>}
                 </TableCell>
                 <TableCell>
-                  <NativeSelect size="sm" aria-label={`Vai trò của ${u.username}`} value={u.role}
+                  <NativeSelect size="sm" aria-label={`Vai trò của ${u.username}`} value={u.role} disabled={u.source === "env"}
                     onChange={(e) => patch(u, { role: e.target.value }, "Đã đổi vai trò")}>
                     <NativeSelectOption value="admin">Admin</NativeSelectOption>
                     <NativeSelectOption value="member">Thành viên</NativeSelectOption>
@@ -73,13 +74,17 @@ export default function UsersPage() {
                 <TableCell><StatusBadge tone={u.active ? "ok" : "off"}>{u.active ? "Hoạt động" : "Đã khoá"}</StatusBadge></TableCell>
                 <TableCell className="pr-4">
                   <div className="flex justify-end gap-1.5">
-                    <Button variant="outline" size="sm" onClick={() => setResetFor(u)}><KeyRound /> Đặt mật khẩu</Button>
-                    {u.id !== me.id && (
+                    {u.source === "env" ? (
+                      <span className="text-xs text-muted-foreground">Sửa trong file .env</span>
+                    ) : (
+                      <Button variant="outline" size="sm" onClick={() => setResetFor(u)}><KeyRound /> Đặt mật khẩu</Button>
+                    )}
+                    {u.id !== me.id && u.source !== "env" && (
                       <Button variant="outline" size="sm" onClick={() => patch(u, { active: !u.active }, u.active ? "Đã khoá tài khoản" : "Đã mở khoá")}>
                         {u.active ? <><Lock /> Khoá</> : <><LockOpen /> Mở khoá</>}
                       </Button>
                     )}
-                    {u.id !== me.id && <Button variant="ghost" size="icon-sm" aria-label={`Xoá ${u.username}`} onClick={() => remove(u)}><Trash2 /></Button>}
+                    {u.id !== me.id && u.source !== "env" && <Button variant="ghost" size="icon-sm" aria-label={`Xoá ${u.username}`} onClick={() => remove(u)}><Trash2 /></Button>}
                   </div>
                 </TableCell>
               </TableRow>

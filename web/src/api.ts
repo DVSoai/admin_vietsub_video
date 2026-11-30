@@ -10,6 +10,8 @@ export interface User {
   telegram_id: number | null;
   created_at: number;
   last_login: number | null;
+  /** "env" = tài khoản admin khai trong file .env (tạm thời) — không sửa được trên giao diện */
+  source: "db" | "env";
 }
 
 export type JobState = "queued" | "running" | "waiting" | "failed" | "stopped" | "done" | "cancelled";

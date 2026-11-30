@@ -149,7 +149,14 @@ class Database:
         self.lock = threading.RLock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            self._migrate()
             self.conn.commit()
+
+    def _migrate(self):
+        """Thêm cột mới vào database cũ (không xoá dữ liệu)."""
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "source" not in cols:     # 'db' = tạo trên dashboard · 'env' = khai trong .env
+            self.conn.execute("ALTER TABLE users ADD COLUMN source TEXT NOT NULL DEFAULT 'db'")
 
     # ------------------------------------------------------------ chung
     def q(self, sql: str, args: tuple = ()) -> list[dict]:

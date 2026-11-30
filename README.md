@@ -133,6 +133,9 @@ Mỗi hook có dạng **khi sự kiện → làm việc**. Ví dụ `gate.waitin
 - Có thể lọc theo nhãn job hoặc theo loại node.
 - Có công tắc bật/tắt, nút **Gửi thử**, và bảng **lần gửi gần đây**.
 
+### Logo kênh
+- Trang **Logo kênh**: tải logo lên (lưu ở `DATA_DIR/logos`), đặt logo mặc định (vị trí, cỡ, độ đậm). Node **Dò logo** tự chèn logo mặc định cho job mới; mẫu của bộ phim hoặc tham số `logo_path` của node được ưu tiên hơn.
+
 ### Key AI
 - Trang **Key AI**: link lấy key miễn phí của từng nhà, dán key là engine thử rồi lưu + bật; bật/tắt, đổi model, xoá, thử key. Key lưu trong `settings.json` của engine (mã hoá DPAPI), dashboard chỉ thấy 4 ký tự cuối.
 

@@ -19,6 +19,7 @@ from .bot import TelegramBot
 from .db import Database
 from .engine import Engine, EngineError
 from .hooks import ACTIONS, EVENTS, Notifier
+from .logos import Logos
 from .runner import Runner
 from .seed import seed
 from .settings import ROOT, Settings, load_settings
@@ -103,6 +104,18 @@ class HookIn(BaseModel):
     enabled: bool = True
 
 
+class LogoUpload(BaseModel):
+    name: str = "logo.png"
+    data: str                       # base64 (hoặc data URL) của ảnh
+
+
+class LogoDefaultIn(BaseModel):
+    path: str = ""                  # "" = không chèn logo mặc định
+    pos: str = "tr"
+    size: float = 12
+    opacity: float = 90
+
+
 class AiKeyIn(BaseModel):
     key: str
     provider: str = "auto"
@@ -141,6 +154,7 @@ class Api:
             except AuthError as e:
                 raise RuntimeError(f"Tài khoản admin trong .env không hợp lệ: {e}") from e
         self._engine_info: tuple[float, dict] | None = None
+        self.logos = Logos(settings.data_dir / "logos", self.db)
         if start_threads:
             self.runner.start()
             self.bot.start()
@@ -620,6 +634,45 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
             api.db.x(f"DELETE FROM {t} WHERE job_id=?", (jid,))
         api.db.x("DELETE FROM jobs WHERE id=?", (jid,))
         return {"ok": True, "note": "Chỉ xoá trong dashboard, file video/phụ đề vẫn giữ nguyên"}
+
+    # ------------------------------------------------------------ logo kênh
+    def logos_view() -> dict:
+        return {"logos": api.logos.list(), "default": api.logos.default()}
+
+    @app.get("/api/logos")
+    def logos_list(_: dict = Depends(current_user)):
+        return logos_view()
+
+    @app.get("/api/logos/file/{name}")
+    def logos_file(name: str, _: dict = Depends(current_user)):
+        p = api.logos.file(name)
+        if not p:
+            raise HTTPException(404, "Không có logo này")
+        return FileResponse(p, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/logos")
+    def logos_upload(data: LogoUpload, _: dict = Depends(admin_user)):
+        try:
+            saved = api.logos.save(data.name, data.data)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {**logos_view(), "saved": saved}
+
+    @app.delete("/api/logos/{name}")
+    def logos_delete(name: str, _: dict = Depends(admin_user)):
+        try:
+            api.logos.delete(name)
+        except FileNotFoundError:
+            raise HTTPException(404, "Không có logo này")
+        return logos_view()
+
+    @app.put("/api/logos/default")
+    def logos_default(data: LogoDefaultIn, _: dict = Depends(admin_user)):
+        try:
+            api.logos.set_default(data.model_dump() if data.path else None)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return logos_view()
 
     # ------------------------------------------------------------ key AI (lưu trong settings.json của engine)
     def ai_cmd(cmd: str, args: list[str], timeout: float = 60) -> dict:

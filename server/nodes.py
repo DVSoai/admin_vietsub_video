@@ -266,6 +266,12 @@ def run_detect_logo(ctx) -> Result:
     if "logo" not in ov and (p.get("logo_path") or "").strip():
         ov["logo"] = {"path": p["logo_path"].strip(), "pos": p.get("logo_pos") or "tr",
                       "size": int(float(p.get("logo_size") or 12)), "opacity": 90}
+    if "logo" not in ov and _flag(p.get("use_default_logo", True)):
+        from .logos import default_logo
+        d = default_logo(ctx.ex.db)
+        if d:
+            ov["logo"] = dict(d)
+            ctx.log(f"Chèn logo kênh mặc định: {Path(d['path']).name}")
     out = {"from_preset": bool(preset), "series": series, "regions": len(ov.get("regions") or []), **(detect or {})}
     if preset:
         ctx.log(f"Dùng mẫu xuất của bộ phim “{series}”" + (" + dò logo lại" if detect else ""))
@@ -281,7 +287,9 @@ register(NodeType("engine.detect_logo", "Dò logo", "engine", run_detect_logo, r
     Param("cover_mode", "Che phụ đề gốc", "select", "blur", ["blur", "erase", "box", "none"]),
     Param("cover_y", "Dải phụ đề gốc bắt đầu ở (% chiều cao)", "number", 82),
     Param("cover_h", "Độ cao dải phụ đề gốc (%)", "number", 12),
-    Param("logo_path", "Logo của bạn (đường dẫn file .png)", "text", "", help="Để trống = không chèn logo"),
+    Param("use_default_logo", "Chèn logo kênh mặc định (trang Logo kênh)", "bool", True,
+          help="Mẫu của bộ phim hoặc ô đường dẫn bên dưới được ưu tiên hơn"),
+    Param("logo_path", "Logo riêng cho quy trình này (đường dẫn file .png)", "text", "", help="Để trống = dùng logo kênh mặc định"),
     Param("logo_pos", "Vị trí logo", "select", "tr", ["tr", "tl", "br", "bl"], help="tr = trên phải, tl = trên trái…"),
     Param("logo_size", "Cỡ logo (% chiều ngang)", "number", 12),
 ], help="python -m app.cli detect-logo — tìm logo/watermark đứng yên ở mép khung; ghi vars.render_overrides"))

@@ -603,3 +603,41 @@ def test_member_chi_xem_key_ai(tmp_path):
     c.post("/api/auth/login", json={"username": "mem", "password": "matkhau123"}, headers=H)
     assert c.get("/api/ai-keys").status_code == 200
     assert c.post("/api/ai-keys", json={"key": "gsk_x"}, headers=H).status_code == 403
+
+
+# ---------------------------------------------------------------- logo kênh
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
+
+
+def test_logo_kenh_tai_len_dat_mac_dinh_va_chen_vao_job(tmp_path):
+    import base64
+    c, api, eng = make(tmp_path, preview_responses(tmp_path))
+    login_admin(c)
+    r = c.post("/api/logos", json={"name": "Kênh Của Tôi.png", "data": "data:image/png;base64," + base64.b64encode(PNG).decode()},
+               headers=H)
+    assert r.status_code == 200, r.text
+    logo = r.json()["saved"]
+    assert logo["name"].endswith(".png") and c.get(f"/api/logos/file/{logo['name']}").content == PNG
+    bad = c.post("/api/logos", json={"name": "x.png", "data": base64.b64encode(b"<svg>hack</svg>").decode()}, headers=H)
+    assert bad.status_code == 400
+    assert c.get("/api/logos/file/..%2F..%2Fdashboard.db").status_code == 404
+    assert c.put("/api/logos/default", json={"path": "C:/khac/logo.png", "pos": "tr"}, headers=H).status_code == 400
+    r = c.put("/api/logos/default", json={"path": logo["path"], "pos": "br", "size": 15, "opacity": 80}, headers=H)
+    assert r.json()["default"]["pos"] == "br"
+    jid = run_to_frame_gate(c, api, series="Bo Moi")
+    ov = api.db.job(jid)["vars"]["render_overrides"]
+    assert ov["logo"] == {"path": logo["path"], "pos": "br", "size": 15, "opacity": 80}
+    # xoá logo đang là mặc định -> bỏ mặc định
+    r = c.delete(f"/api/logos/{logo['name']}", headers=H)
+    assert r.json()["default"] is None and r.json()["logos"] == []
+
+
+def test_member_khong_tai_logo(tmp_path):
+    import base64
+    c, api, _ = make(tmp_path)
+    login_admin(c)
+    c.post("/api/users", json={"username": "mem", "password": "matkhau123", "role": "member"}, headers=H)
+    c.post("/api/auth/logout", headers=H)
+    c.post("/api/auth/login", json={"username": "mem", "password": "matkhau123"}, headers=H)
+    assert c.get("/api/logos").status_code == 200
+    assert c.post("/api/logos", json={"data": base64.b64encode(PNG).decode()}, headers=H).status_code == 403

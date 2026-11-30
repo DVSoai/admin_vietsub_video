@@ -501,6 +501,17 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
             raise HTTPException(404, "Ảnh không còn trên máy")
         return FileResponse(p, headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/jobs/{jid}/suggest/frame/{idx}")
+    def jobs_suggest_frame(jid: int, idx: int, _: dict = Depends(current_user)):
+        """Khung hình đẹp do node Tiêu đề & thumbnail chọn (chỉ trả file ảnh nằm trong vars của job)."""
+        frames = ((get_job(jid)["vars"].get("suggest") or {}).get("frames")) or []
+        if not 0 <= idx < len(frames):
+            raise HTTPException(404, "Không có ảnh này")
+        p = Path(str(frames[idx].get("path") or ""))
+        if p.suffix.lower() not in (".jpg", ".jpeg", ".png") or not p.is_file():
+            raise HTTPException(404, "Ảnh không còn trên máy")
+        return FileResponse(p, headers={"Cache-Control": "no-store"})
+
     @app.put("/api/jobs/{jid}/overrides")
     def jobs_overrides(jid: int, data: OverridesIn, user: dict = Depends(current_user)):
         job = get_job(jid)

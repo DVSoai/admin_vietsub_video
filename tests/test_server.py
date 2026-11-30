@@ -354,6 +354,7 @@ def test_sua_vung_tao_lai_anh_va_xem_anh(tmp_path):
 def test_quy_trinh_mac_dinh_ket_thuc_bang_goi_capcut(tmp_path):
     resp = preview_responses(tmp_path)
     resp["capcut-pack"] = {"dir": "D:/m/tap1_capcut", "files": {"srt": "D:/m/tap1_capcut/tap1.vi.srt"}, "cues": 3}
+    resp["suggest"] = suggest_response(tmp_path)
     c, api, eng = make(tmp_path, resp)
     login_admin(c)
     default = c.get("/api/workflows").json()[0]
@@ -372,9 +373,60 @@ def test_quy_trinh_mac_dinh_ket_thuc_bang_goi_capcut(tmp_path):
     assert args[args.index("--voice") + 1] == "auto" and args[args.index("--voice-speed") + 1] == "1.2"
     assert not any(cmd == "render" for cmd, _ in eng.calls)        # không tự in phụ đề
     assert api.db.preset("Quy Bach")                                 # vẫn lưu mẫu bộ phim
+    sug = [a for cmd, a in eng.calls if cmd == "suggest"][-1]       # Tiêu đề & thumbnail sau Gói CapCut
+    assert sug[0] == "D:/m/tap1.vi.srt" and sug[sug.index("--out") + 1].replace("\\", "/") == "D:/m/tap1_capcut/goi_y"
+    assert sug[sug.index("--frames") + 1] == "8" and "--overrides" in sug and "--no-ai" not in sug
+    assert j["vars"]["suggest_title"] == "Bái Sư Tôn Tuyệt Sắc" and j["vars"]["suggest"]["motifs"] == ["su_ton"]
+    # ảnh khung hình phục vụ qua API, chỉ đúng file trong vars
+    r = c.get(f"/api/jobs/{jid}/suggest/frame/0")
+    assert r.status_code == 200 and r.content.startswith(b"\xff\xd8")
+    assert c.get(f"/api/jobs/{jid}/suggest/frame/5").status_code == 404
     c.post(f"/api/jobs/{jid}/approve", json={}, headers=H)          # đã xuất trong CapCut
     api.runner.run_once()
     assert api.db.job(jid)["state"] == "done"
+
+
+def suggest_response(tmp_path):
+    f = tmp_path / "shots" / "khung_01_00m16s.jpg"
+    f.parent.mkdir(exist_ok=True)
+    f.write_bytes(b"\xff\xd8\xff\xe0JPGDATA")
+    return {"titles": ["Bái Sư Tôn Tuyệt Sắc", "Tiêu đề 2"], "description": "Mô tả", "hashtags": ["#tutien"],
+            "thumbnail_text": ["SƯ TÔN\nTUYỆT SẮC"], "thumbnail_prompt": "16:9 donghua", "motifs": ["su_ton"],
+            "frames": [{"at": 16.0, "path": str(f), "score": 9.1}], "dir": "D:/m/tap1_capcut/goi_y"}
+
+
+def test_goi_y_tieu_de_loi_ai_khong_dung_job(tmp_path):
+    resp = preview_responses(tmp_path)
+    resp["capcut-pack"] = {"dir": "D:/m/tap1_capcut", "files": {}, "cues": 3}
+    resp["suggest"] = EngineError("Chưa có API key nào", 3)
+    c, api, eng = make(tmp_path, resp)
+    login_admin(c)
+    default = c.get("/api/workflows").json()[0]
+    jid = run_to_frame_gate(c, api, workflow_id=default["id"])
+    c.post(f"/api/jobs/{jid}/approve", json={}, headers=H)
+    api.runner.run_once()
+    j = api.db.job(jid)
+    assert j["state"] == "waiting" and j["cursor"][0]["node"] == "gate3"          # vẫn tới bước xuất trong CapCut
+    assert "API key" in j["vars"]["suggest"]["error"]
+
+
+def test_seed_v4_chen_goi_y_vao_quy_trinh_chua_sua(tmp_path):
+    from server.seed import _seed_v4, vietsub_capcut_v3
+    c, api, _ = make(tmp_path)
+    db = api.db
+    import time as _t
+    old_id = db.insert("workflows", name="cũ", description="", graph=vietsub_capcut_v3(), active=1,
+                       created_at=_t.time(), updated_at=_t.time())
+    edited = vietsub_capcut_v3()
+    edited["nodes"][0]["name"] = "đã sửa tay"
+    edited_id = db.insert("workflows", name="sửa tay", description="", graph=edited, active=1,
+                          created_at=_t.time(), updated_at=_t.time())
+    db.meta_set("seeded_v4", "0")
+    _seed_v4(db)
+    g_old = db.one("SELECT graph FROM workflows WHERE id=?", (old_id,))["graph"]
+    g_edit = db.one("SELECT graph FROM workflows WHERE id=?", (edited_id,))["graph"]
+    assert any(n["type"] == "engine.suggest" for n in g_old["nodes"]) and validate(g_old) == []
+    assert not any(n["type"] == "engine.suggest" for n in g_edit["nodes"])
 
 
 def test_member_khong_sua_mau_bo_phim(tmp_path):

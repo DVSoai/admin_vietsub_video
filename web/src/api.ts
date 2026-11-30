@@ -58,6 +58,7 @@ export interface Job {
     report?: Report; video?: string; vi?: string; src?: string; out?: string; cues?: number;
     render_overrides?: Overrides; preview?: PreviewResult; preview_rev?: number; capcut_dir?: string;
     logo_detect?: { from_preset?: boolean; found?: number; note?: string; series?: string };
+    suggest?: Suggest; suggest_rev?: number; suggest_title?: string;
   };
   cursor: { node: string; decision?: unknown }[];
   progress: number;
@@ -237,4 +238,13 @@ export const api = {
   put: <T>(p: string, b: unknown) => request<T>("PUT", p, b),
   patch: <T>(p: string, b: unknown) => request<T>("PATCH", p, b),
   del: <T>(p: string) => request<T>("DELETE", p),
+};
+
+export type Suggest = {
+  error?: string;
+  titles?: string[]; description?: string; hashtags?: string[]; thumbnail_text?: string[];
+  thumbnail_prompt?: string; thumbnail_prompt_vi?: string; genres?: string[]; motifs?: string[]; motif_names?: string[];
+  characters?: { name: string; role?: string }[];
+  frames?: { at: number; path: string; score?: number }[];
+  dir?: string; txt?: string;
 };

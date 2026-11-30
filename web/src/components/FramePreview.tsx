@@ -11,7 +11,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Field } from "@/components/common";
 import { cn } from "@/lib/utils";
-import { api, type Cover, type JobFull, type LogoCfg, type Overrides, type Region } from "@/api";
+import { api, logoUrl, type Cover, type JobFull, type LogoCfg, type LogoList, type Overrides, type Region } from "@/api";
 
 const DEFAULT_COVER: Cover = { mode: "blur", y_pct: 82, h_pct: 12, x_pct: 5, blur: 30 };
 const MODE_TEXT: Record<string, string> = { blur: "Làm mờ", erase: "Xoá (nội suy nền)", box: "Phủ hộp màu", none: "Không che" };
@@ -97,6 +97,8 @@ function RegionEditor({ job, onClose, onSaved }: { job: JobFull; onClose: () => 
   const [regions, setRegions] = useState<Region[]>((init.regions || []).map((r) => ({ ...r })));
   const [logo, setLogo] = useState<LogoCfg>({ path: "", pos: "tr", size: 12, opacity: 90, ...(init.logo || {}) });
   const [savePreset, setSavePreset] = useState(!!job.series);
+  const [logos, setLogos] = useState<LogoList | null>(null);
+  useEffect(() => { api.get<LogoList>("/api/logos").then(setLogos).catch(() => setLogos({ logos: [], default: null })); }, []);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -187,11 +189,10 @@ function RegionEditor({ job, onClose, onSaved }: { job: JobFull; onClose: () => 
             </div>
           ))}
           {logo.path && (
-            <div aria-hidden="true" className={cn("absolute border-2 border-dashed border-emerald-400 bg-emerald-400/10",
-              logo.pos[0] === "t" ? "top-[3%]" : "bottom-[3%]", logo.pos[1] === "l" ? "left-[2%]" : "right-[2%]")}
-              style={{ width: `${logo.size}%`, aspectRatio: "5 / 2" }}>
-              <span className="absolute inset-0 flex items-center justify-center text-[11px] font-semibold text-emerald-200">Logo của bạn</span>
-            </div>
+            <img aria-hidden="true" src={logoUrl(logo.path)} alt=""
+              className={cn("pointer-events-none absolute object-contain outline-2 outline-dashed outline-emerald-400",
+                logo.pos[0] === "t" ? "top-[3%]" : "bottom-[3%]", logo.pos[1] === "l" ? "left-[2%]" : "right-[2%]")}
+              style={{ width: `${logo.size}%`, opacity: (logo.opacity ?? 90) / 100 }} />
           )}
         </div>
 
@@ -211,8 +212,19 @@ function RegionEditor({ job, onClose, onSaved }: { job: JobFull; onClose: () => 
                 </div>
               </Field>
             </div>
-            <Field label="File logo của bạn (.png)" hint="Đường dẫn trên máy chạy dashboard, vd D:\kenh\logo.png. Để trống = không chèn.">
-              <Input value={logo.path} onChange={(e) => setLogo({ ...logo, path: e.target.value })} placeholder="D:\kenh\logo.png" />
+            <Field label="Logo của bạn"
+              hint={<>Chọn logo đã tải lên ở trang <a href="#/logos" className="underline">Logo kênh</a>.{logos?.default && !logo.path && " Có logo mặc định nhưng job này đang tắt logo."}</>}>
+              <NativeSelect className="w-full" value={logo.path} onChange={(e) => {
+                const path = e.target.value;
+                const d = logos?.default;
+                setLogo(path && !logo.path && d ? { ...d, path } : { ...logo, path });
+              }}>
+                <NativeSelectOption value="">Không chèn logo</NativeSelectOption>
+                {logos?.logos.map((l) => <NativeSelectOption key={l.path} value={l.path}>{l.name}</NativeSelectOption>)}
+                {logo.path && logos && !logos.logos.some((l) => l.path === logo.path) && (
+                  <NativeSelectOption value={logo.path}>{logo.path}</NativeSelectOption>
+                )}
+              </NativeSelect>
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Vị trí logo">

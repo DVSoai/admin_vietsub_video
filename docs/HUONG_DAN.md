@@ -121,7 +121,15 @@ Dịch phụ đề và gợi ý tiêu đề cần key AI. Không cần mở app 
 - Chỉ admin được thêm / sửa / xoá key; thành viên chỉ xem.
 - Đang mở app Subtitle Translator thì tắt rồi mở lại app sau khi sửa key ở dashboard.
 
-## 8. Trang Cài đặt
+## 8. Trang Logo kênh
+
+- Bấm **Tải logo lên** (PNG nền trong suốt là đẹp nhất, tối đa 5MB). Logo đầu tiên tự thành **logo mặc định**.
+- **Logo mặc định cho mọi job**: chọn logo, vị trí (4 góc), cỡ (% chiều ngang), độ đậm. Khung bên trái xem trước vị trí.
+- Job mới tự chèn logo mặc định ở bước **Dò logo**, nên ảnh “Sau” ở cổng duyệt khung hình đã có logo. Logo vào video đã che (gói CapCut) và video vietsub.
+- Bộ phim đã có mẫu riêng (đã duyệt khung hình) thì dùng logo trong mẫu đó. Muốn đổi: mở job → **Sửa vùng** → ô **Logo của bạn**.
+- Chỉ admin được tải lên / xoá / đổi mặc định.
+
+## 9. Trang Cài đặt
 
 Chỉ để xem, không sửa ở đây:
 - **Engine**: Sẵn sàng / Lỗi, thư mục engine, nguồn AI, đã đăng nhập Bilibili chưa, ffmpeg.

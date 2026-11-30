@@ -248,3 +248,8 @@ export type Suggest = {
   frames?: { at: number; path: string; score?: number }[];
   dir?: string; txt?: string;
 };
+
+export type LogoItem = { name: string; path: string; kb: number };
+export type LogoList = { logos: LogoItem[]; default: LogoCfg | null };
+export const logoUrl = (pathOrName: string) =>
+  `/api/logos/file/${encodeURIComponent(pathOrName.split(/[\/]/).pop() || "")}`;

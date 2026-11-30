@@ -153,7 +153,14 @@ def run_download(ctx) -> Result:
         args += ["--cookies", p["cookies"]]
     r = ctx.engine_run("download", args)
     subs = r.get("subs") or []
-    return Result(output=r, vars={"video": r.get("video", ""), "title": r.get("title", ""), "film_dir": out_dir,
+    video = r.get("video", "")
+    cut = ctx.vars.get("cut") or {}
+    if cut.get("video") and cut.get("from") == video and Path(cut["video"]).is_file():   # chạy lại từ đầu: giữ bản đã cắt
+        ctx.log(f"Dùng bản đã cắt bỏ đoạn {cut.get('spec', '')}: {Path(cut['video']).name}")
+        video = cut["video"]
+        stem = Path(video).stem
+        subs = sorted(str(f) for f in Path(video).parent.glob(stem + ".*.srt"))
+    return Result(output=r, vars={"video": video, "title": r.get("title", ""), "film_dir": out_dir,
                                   "subs": subs, "has_zh": any(s.endswith(".zh.srt") for s in subs)})
 
 

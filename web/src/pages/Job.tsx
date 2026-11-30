@@ -18,6 +18,7 @@ import { api, type JobFull, type LogLine, type NodeRun } from "@/api";
 import { isAdmin, useUser } from "@/auth";
 import { FramePreview } from "@/components/FramePreview";
 import { SuggestCard } from "@/components/SuggestCard";
+import { CutCard } from "@/components/CutCard";
 
 const RUN_TEXT: Record<string, string> = {
   done: "Xong", running: "Đang chạy", waiting: "Đang chờ duyệt", failed: "Lỗi", stopped: "Đã dừng",
@@ -127,6 +128,7 @@ export default function JobPage() {
           </Card>
 
           <FramePreview job={job} onChanged={reload} editable={!["running", "queued"].includes(s)} />
+          <CutCard job={job} onChanged={reload} />
           <SuggestCard job={job} />
           {s === "waiting" && <GateCard job={job} busy={busy} onDecide={(ok, note) => act(ok ? "approve" : "reject", { note }, ok ? "Đã duyệt — quy trình chạy tiếp" : "Đã yêu cầu sửa")} />}
           <Logs jobId={job.id} live={s === "running"} />

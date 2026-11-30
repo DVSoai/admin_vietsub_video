@@ -11,6 +11,7 @@ Bản gốc nằm ở repo engine: `vietsub_video/docs/CLI.md`. Hai bản phải
 | Lệnh | Dashboard dùng ở node | Kết quả `data` |
 |---|---|---|
 | `info` | trang Cài đặt | `protocol`, `providers[]`, `bili_login`, `ffmpeg`, `source_lang`, `target_lang`… |
+| `cut <video> --remove "10:25-hết" [--srt F]…` | job → Cắt bỏ đoạn | `video`, `subs{cũ: mới}`, `removed`, `duration`, `new_duration` |
 | `ai-keys` | trang Key AI | `providers[{name, free, signup, note, enabled, model, models[], keys[{n, tail}], in_use}]`, `in_use[]`, `problem` |
 | `ai-key-add <key> [--provider auto\|TÊN] [--no-check]` | trang Key AI (Thêm key) | `provider`, `check`, `entry`, `state` |
 | `ai-key-set <nhà> [--enable\|--disable] [--model M] [--remove N]… [--remove-all]` | trang Key AI (bật/tắt, model, xoá) | `entry`, `state` |

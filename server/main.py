@@ -116,6 +116,10 @@ class LogoDefaultIn(BaseModel):
     opacity: float = 90
 
 
+class CutIn(BaseModel):
+    remove: str                     # "10:25-hết" / "0-0:05, 10:25-hết"
+
+
 class AiKeyIn(BaseModel):
     key: str
     provider: str = "auto"
@@ -609,6 +613,63 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
         api.db.set_var(jid, **res.vars)
         api.db.event(jid, "system", user["display_name"], "tạo lại ảnh xem thử")
         return job_view(api.db.job(jid))
+
+    # ------------------------------------------------------------ cắt bỏ đoạn không phải nội dung phim
+    RERUN_FROM = ("engine.detect_logo", "engine.preview", "engine.capcut_pack", "engine.render")
+
+    @app.post("/api/jobs/{jid}/cut")
+    def jobs_cut(jid: int, data: CutIn, user: dict = Depends(current_user)):
+        """Bỏ đoạn (vd giới thiệu phim khác ở cuối): engine ra <tên>_cat.mp4 + phụ đề dời giờ, job dùng bản mới.
+        Đang chờ duyệt -> tạo lại ảnh xem thử; đã xong / lỗi / dừng -> chạy lại từ bước Dò logo."""
+        from .nodes import REGISTRY
+        from .workflow import Ctx
+        job = get_job(jid)
+        if job["state"] in ("running", "queued"):
+            raise HTTPException(409, "Job đang chạy — bấm Dừng hoặc đợi tới cổng duyệt rồi cắt")
+        v = job["vars"]
+        video = v.get("video") or ""
+        if not video:
+            raise HTTPException(409, "Job chưa có video")
+        spec = data.remove.strip()
+        if not spec:
+            raise HTTPException(400, "Nhập đoạn cần bỏ, vd 10:25-hết")
+        srts = [s for s in (v.get("src"), v.get("vi")) if s and Path(s).is_file()]
+        args = [video, "--remove", spec] + [x for s in srts for x in ("--srt", s)]
+        api.db.event(jid, "system", user["display_name"], f"cắt bỏ đoạn {spec}")
+        try:
+            r = api.engine.run("cut", args, timeout=3600)
+        except EngineError as e:
+            raise HTTPException(400 if e.code in (2, 3) else 502, f"Không cắt được: {e}")
+        subs = r.get("subs") or {}
+        prev = v.get("cut") or {}
+        new = {"video": r["video"],
+               "cut": {"from": prev.get("from") or video, "video": r["video"], "spec": spec,
+                       "removed": r.get("removed"), "duration": r.get("duration"), "new_duration": r.get("new_duration"),
+                       "history": (prev.get("history") or []) + [spec]}}
+        for k in ("src", "vi"):
+            if v.get(k) in subs:
+                new[k] = subs[v[k]]
+        api.db.set_var(jid, **new)
+        job = api.db.job(jid)
+        msg = "đã cắt"
+        if job["state"] == "waiting" and v.get("preview"):
+            node = {"id": "preview-tay", "type": "engine.preview", "name": "Xem thử (sau khi cắt)"}
+            try:
+                res = REGISTRY["engine.preview"].run(Ctx(api.executor, job, node, {}))
+                api.db.set_var(jid, **res.vars)
+                msg = "đã cắt, tạo lại ảnh xem thử"
+            except EngineError as e:
+                msg = f"đã cắt nhưng chưa tạo lại được ảnh xem thử: {e}"
+        elif job["state"] in ("done", "failed", "stopped", "cancelled"):
+            wf = api.db.one("SELECT * FROM workflows WHERE id=?", (job["workflow_id"],))
+            nodes = (wf or {}).get("graph", {}).get("nodes") or []
+            start = next((n for t in RERUN_FROM for n in nodes if n.get("type") == t), None)
+            if start:
+                api.db.update_job(jid, state="queued", error="", cursor=[{"node": start["id"]}], progress=0)
+                api.runner.wake()
+                msg = f"đã cắt, chạy lại từ bước “{start.get('name') or start['type']}”"
+        api.db.event(jid, "system", user["display_name"], msg)
+        return {**job_view(api.db.job(jid)), "cut_message": msg}
 
     # ------------------------------------------------------------ mẫu xuất theo bộ phim
     @app.get("/api/series-presets")

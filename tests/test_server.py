@@ -641,3 +641,48 @@ def test_member_khong_tai_logo(tmp_path):
     c.post("/api/auth/login", json={"username": "mem", "password": "matkhau123"}, headers=H)
     assert c.get("/api/logos").status_code == 200
     assert c.post("/api/logos", json={"data": base64.b64encode(PNG).decode()}, headers=H).status_code == 403
+
+
+# ---------------------------------------------------------------- cắt bỏ đoạn
+def test_cat_bo_doan_cuoi(tmp_path):
+    resp = preview_responses(tmp_path)
+    media = tmp_path / "m"
+    media.mkdir()
+    for f in ("tap1.mp4", "tap1.zh.srt", "tap1.vi.srt", "tap1_cat.mp4"):
+        (media / f).write_text("x", encoding="utf-8")
+    resp["download"] = {"video": str(media / "tap1.mp4"), "title": "T", "site": "Bilibili", "subs": [str(media / "tap1.zh.srt")]}
+    resp["translate"] = {"src": str(media / "tap1.zh.srt"), "vi": str(media / "tap1.vi.srt"), "cues": 3, "untranslated": []}
+
+    def cut(args):
+        if args[2] == "sai":
+            return EngineError("Không hiểu “sai”", 2)
+        return {"video": str(media / "tap1_cat.mp4"), "removed": [[625, 700]], "duration": 700, "new_duration": 625,
+                "subs": {str(media / "tap1.zh.srt"): str(media / "tap1_cat.zh.srt"),
+                         str(media / "tap1.vi.srt"): str(media / "tap1_cat.vi.srt")}}
+
+    resp["cut"] = cut
+    c, api, eng = make(tmp_path, resp)
+    login_admin(c)
+    jid = run_to_frame_gate(c, api)
+    assert c.post(f"/api/jobs/{jid}/cut", json={"remove": "sai"}, headers=H).status_code == 400
+    n_prev = sum(1 for cmd, _ in eng.calls if cmd == "preview")
+    r = c.post(f"/api/jobs/{jid}/cut", json={"remove": "10:25-hết"}, headers=H)
+    assert r.status_code == 200, r.text
+    assert eng.calls[-2][0] == "cut" and eng.calls[-2][1][:3] == [str(media / "tap1.mp4"), "--remove", "10:25-hết"]
+    v = api.db.job(jid)["vars"]
+    assert v["video"].endswith("tap1_cat.mp4") and v["vi"].endswith("tap1_cat.vi.srt") and v["src"].endswith("tap1_cat.zh.srt")
+    assert sum(1 for cmd, _ in eng.calls if cmd == "preview") == n_prev + 1 and api.db.job(jid)["state"] == "waiting"
+    # duyệt -> xong; cắt lại khi đã xong -> chạy lại từ Dò logo, dừng ở cổng duyệt khung hình
+    c.post(f"/api/jobs/{jid}/approve", json={}, headers=H)
+    api.runner.run_once()
+    assert api.db.job(jid)["state"] == "done"
+    r = c.post(f"/api/jobs/{jid}/cut", json={"remove": "0-5"}, headers=H)
+    assert "Dò logo" in r.json()["cut_message"] and api.db.job(jid)["state"] == "queued"
+    api.runner.run_once()
+    assert api.db.job(jid)["state"] == "waiting" and api.db.job(jid)["vars"]["cut"]["from"].endswith("tap1.mp4")
+    # chạy lại từ đầu: tải xong vẫn dùng bản đã cắt
+    c.post(f"/api/jobs/{jid}/close", json={}, headers=H)
+    api.db.update_job(jid, state="stopped")
+    c.post(f"/api/jobs/{jid}/restart", headers=H)
+    api.runner.run_once()
+    assert api.db.job(jid)["vars"]["video"].endswith("tap1_cat.mp4")

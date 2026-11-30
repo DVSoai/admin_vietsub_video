@@ -77,6 +77,14 @@ Node này dùng nguồn AI đang bật trong vietsub_video. Muốn AI bắt chư
   5. Xuất.
 - Xuất xong, quay lại dashboard bấm **Duyệt** để đóng job. **Yêu cầu sửa** sẽ tạo lại gói, vd sau khi bạn sửa vùng hoặc đổi tốc độ.
 
+## 4b. Cắt bỏ đoạn không phải nội dung phim
+
+Video có đoạn giới thiệu phim khác ở cuối (hoặc quảng cáo ở đầu): mở job → thẻ **Cắt bỏ đoạn** → nhập `10:25-hết` (bỏ từ 10:25 tới cuối), `0-0:05` (bỏ 5 giây đầu), nhiều đoạn cách nhau dấu phẩy → **Cắt**.
+- Engine ra `<tên>_cat.mp4`, video gốc giữ nguyên; phụ đề gốc và phụ đề Việt tự dời giờ cho khớp.
+- Đang chờ duyệt: ảnh xem thử tạo lại ngay. Job đã xong / lỗi / dừng: tự chạy lại từ bước **Dò logo** (ra gói CapCut mới, cần duyệt khung hình lại).
+- Job đang chạy thì bấm **Dừng** trước. Chạy lại từ đầu vẫn dùng bản đã cắt.
+- Bình luận trên job chỉ là ghi chú, không tự sửa gì.
+
 ## 5. Chỉnh quy trình (giọng đọc, tốc độ, bỏ bước)
 
 ![Quy trình Vietsub → Gói CapCut](anh/d05-quy-trinh-goi-capcut.png)

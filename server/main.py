@@ -1,0 +1,550 @@
+"""FastAPI: API cho giao diện web (React, thư mục web/) + phục vụ bản build web/dist.
+
+Chạy: python -m server  (hoặc run.bat). Mặc định chỉ nghe 127.0.0.1:8787."""
+from __future__ import annotations
+
+import time
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import nodes as node_mod
+from .auth import COOKIE, SESSION_DAYS, Auth, AuthError
+from .bot import TelegramBot
+from .db import Database
+from .engine import Engine, EngineError
+from .hooks import ACTIONS, EVENTS, Notifier
+from .runner import Runner
+from .seed import seed
+from .settings import ROOT, Settings, load_settings
+from .workflow import Executor, validate
+
+OPEN_STATES = ("queued", "running", "waiting", "failed", "stopped")
+CLOSED_STATES = ("done", "cancelled")
+
+
+# ====================================================================== dữ liệu vào
+class SetupIn(BaseModel):
+    username: str
+    password: str
+    display_name: str = ""
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class PasswordIn(BaseModel):
+    old: str = ""
+    new: str
+
+
+class UserIn(BaseModel):
+    username: str
+    password: str
+    role: str = "member"
+    display_name: str = ""
+    telegram_id: int | None = None
+
+
+class UserPatch(BaseModel):
+    display_name: str | None = None
+    role: str | None = None
+    active: bool | None = None
+    telegram_id: int | None = None
+
+
+class JobIn(BaseModel):
+    link: str
+    title: str = ""
+    labels: list[str] = Field(default_factory=list)
+    note: str = ""
+    series: str = ""
+    workflow_id: int | None = None
+
+
+class DecisionIn(BaseModel):
+    note: str = ""
+
+
+class CommentIn(BaseModel):
+    text: str
+
+
+class WorkflowIn(BaseModel):
+    name: str
+    description: str = ""
+    graph: dict[str, Any]
+    active: bool = True
+
+
+class HookIn(BaseModel):
+    name: str = ""
+    event: str
+    match: dict[str, Any] = Field(default_factory=dict)
+    action: str
+    config: dict[str, Any] = Field(default_factory=dict)
+    enabled: bool = True
+
+
+# ====================================================================== ứng dụng
+class Api:
+    """Giữ các thành phần dùng chung (db, auth, engine, runner…) và các thao tác nghiệp vụ dùng cả từ bot."""
+
+    def __init__(self, settings: Settings, engine=None, http=None, start_threads: bool = True, db_path: str | None = None):
+        self.s = settings
+        self.db = Database(db_path or settings.db_path)
+        self.auth = Auth(self.db)
+        self.engine = engine or Engine(settings.engine_dir, settings.engine_python)
+        self.notifier = Notifier(self.db, settings, http=http)
+        self.notifier.base_url = f"http://{settings.host}:{settings.port}"
+        self.executor = Executor(self.db, self.engine, self.notifier, settings)
+        self.runner = Runner(self.db, self.executor, settings.workers)
+        self.bot = TelegramBot(settings, self)
+        seed(self.db, bool(settings.telegram_token and settings.telegram_chat_ids))
+        self._engine_info: tuple[float, dict] | None = None
+        if start_threads:
+            self.runner.start()
+            self.bot.start()
+
+    # ------------------------------------------------------------ job
+    def default_workflow_id(self) -> int | None:
+        r = self.db.one("SELECT id FROM workflows WHERE active=1 ORDER BY id LIMIT 1")
+        return r["id"] if r else None
+
+    def create_job(self, data: JobIn, actor: str, source: str = "dashboard") -> dict:
+        link = data.link.strip()
+        if not link:
+            raise HTTPException(400, "Thiếu link")
+        wf_id = data.workflow_id or self.default_workflow_id()
+        if not wf_id or not self.db.one("SELECT id FROM workflows WHERE id=?", (wf_id,)):
+            raise HTTPException(400, "Chưa có quy trình nào đang bật")
+        labels = [x.strip() for x in data.labels if x.strip()]
+        now = time.time()
+        jid = self.db.insert("jobs", title=data.title.strip() or link[:80], link=link, labels=labels, note=data.note,
+                             series=data.series.strip(), source=source, workflow_id=wf_id, state="queued", vars={},
+                             cursor=[], created_at=now, updated_at=now)
+        self.db.event(jid, "system", actor, f"tạo job từ {'Telegram' if source == 'telegram' else 'dashboard'}"
+                      + (f": “{data.note}”" if data.note else ""))
+        job = self.db.job(jid)
+        self.notifier.emit("job.created", job)
+        self.runner.wake()
+        return job
+
+    def create_job_from_bot(self, link: str, note: str, telegram_id, name: str) -> dict:
+        u = self.auth.by_telegram(telegram_id) if telegram_id else None
+        labels = [x.strip() for x in note.split(",") if x.strip()][:5] if note else []
+        return self.create_job(JobIn(link=link, note=note, labels=labels), u["display_name"] if u else name, "telegram")
+
+    def list_jobs_brief(self) -> list[str]:
+        rows = self.db.q("SELECT id, title, state FROM jobs WHERE state IN (%s) ORDER BY id DESC LIMIT 15"
+                         % ",".join("?" * len(OPEN_STATES)), OPEN_STATES)
+        return [f"#{r['id']} [{r['state']}] {r['title']}" for r in rows]
+
+    def decide(self, job_id: int, approved: bool, note: str, user: dict, node_id: str = "") -> dict:
+        with self.db.lock:
+            job = self.db.job(job_id)
+            if not job:
+                raise HTTPException(404, "Không có job này")
+            if job["state"] != "waiting" or not job["cursor"]:
+                raise HTTPException(409, "Job không ở cổng duyệt")
+            head = job["cursor"][0]
+            if node_id and head.get("node") != node_id:
+                raise HTTPException(409, "Cổng duyệt này đã được xử lý")
+            head["decision"] = {"approved": approved, "note": note, "by": user["display_name"]}
+            self.db.update_job(job_id, cursor=job["cursor"], state="queued")
+        self.db.event(job_id, "approve" if approved else "reject", user["display_name"],
+                      ("đã duyệt" if approved else "yêu cầu sửa") + (f": {note}" if note else ""))
+        self.runner.wake()
+        return self.db.job(job_id)
+
+    def log_bot(self, msg: str):
+        self.db.meta_set("bot_last_error", f"{time.strftime('%H:%M:%S')} {msg}")
+
+    def engine_info(self, refresh: bool = False) -> dict:
+        if self._engine_info and not refresh and time.time() - self._engine_info[0] < 60:
+            return self._engine_info[1]
+        try:
+            info = {"ok": True, **self.engine.run("info", [], timeout=60)}
+        except EngineError as e:
+            info = {"ok": False, "error": str(e), "code": e.code}
+        self._engine_info = (time.time(), info)
+        return info
+
+
+def create_app(settings: Settings | None = None, engine=None, http=None, start_threads: bool = True,
+               db_path: str | None = None) -> FastAPI:
+    s = settings or load_settings()
+    api = Api(s, engine=engine, http=http, start_threads=start_threads, db_path=db_path)
+    @asynccontextmanager
+    async def lifespan(_app):
+        yield
+        api.runner.stop()
+        api.bot.stop()
+
+    app = FastAPI(title="Admin Vietsub", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+    app.state.api = api
+
+    @app.exception_handler(AuthError)
+    async def _auth_err(_req, e: AuthError):
+        return JSONResponse({"detail": str(e)}, status_code=e.status)
+
+    # ------------------------------------------------------------ bảo vệ
+    @app.middleware("http")
+    async def csrf_guard(request: Request, call_next):
+        """Cookie SameSite=Strict + bắt buộc header X-Requested-With cho mọi request ghi (chặn CSRF từ trang khác)."""
+        if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS"):
+            if request.headers.get("x-requested-with") != "vietsub-admin":
+                return JSONResponse({"detail": "Thiếu header X-Requested-With"}, status_code=403)
+        resp = await call_next(request)
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        return resp
+
+    def current_user(request: Request) -> dict:
+        u = api.auth.session_user(request.cookies.get(COOKIE))
+        if not u:
+            raise HTTPException(401, "Cần đăng nhập")
+        return u
+
+    def admin_user(user: dict = Depends(current_user)) -> dict:
+        if user["role"] != "admin":
+            raise HTTPException(403, "Chỉ admin được làm việc này")
+        return user
+
+    def set_cookie(resp: Response, token: str):
+        resp.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="strict",
+                        secure=s.cookie_secure, path="/")
+
+    # ------------------------------------------------------------ đăng nhập
+    @app.get("/api/auth/state")
+    def auth_state(request: Request):
+        return {"needs_setup": not api.auth.has_users(), "user": api.auth.session_user(request.cookies.get(COOKIE))}
+
+    @app.post("/api/auth/setup")
+    def auth_setup(data: SetupIn, request: Request, response: Response):
+        api.auth.setup_first_admin(data.username, data.password, data.display_name)
+        token, user = api.auth.login(data.username, data.password, request.client.host if request.client else "",
+                                     request.headers.get("user-agent", ""))
+        set_cookie(response, token)
+        return {"user": user}
+
+    @app.post("/api/auth/login")
+    def auth_login(data: LoginIn, request: Request, response: Response):
+        token, user = api.auth.login(data.username, data.password, request.client.host if request.client else "",
+                                     request.headers.get("user-agent", ""))
+        set_cookie(response, token)
+        return {"user": user}
+
+    @app.post("/api/auth/logout")
+    def auth_logout(request: Request, response: Response):
+        api.auth.logout(request.cookies.get(COOKIE))
+        response.delete_cookie(COOKIE, path="/")
+        return {"ok": True}
+
+    @app.post("/api/auth/password")
+    def auth_password(data: PasswordIn, user: dict = Depends(current_user)):
+        full = api.db.one("SELECT * FROM users WHERE id=?", (user["id"],))
+        from .auth import verify_password
+        if not verify_password(data.old, full["pw_hash"]):
+            raise HTTPException(400, "Mật khẩu cũ không đúng")
+        api.auth.set_password(user["id"], data.new)
+        return {"ok": True, "relogin": True}
+
+    # ------------------------------------------------------------ người dùng (admin)
+    @app.get("/api/users")
+    def users_list(_: dict = Depends(admin_user)):
+        return api.auth.users()
+
+    @app.post("/api/users")
+    def users_create(data: UserIn, _: dict = Depends(admin_user)):
+        return api.auth.create_user(data.username, data.password, data.role, data.display_name, data.telegram_id)
+
+    @app.patch("/api/users/{uid}")
+    def users_patch(uid: int, data: UserPatch, _: dict = Depends(admin_user)):
+        return api.auth.update_user(uid, **data.model_dump())
+
+    @app.post("/api/users/{uid}/password")
+    def users_password(uid: int, data: PasswordIn, _: dict = Depends(admin_user)):
+        api.auth.set_password(uid, data.new)
+        return {"ok": True}
+
+    @app.delete("/api/users/{uid}")
+    def users_delete(uid: int, me: dict = Depends(admin_user)):
+        if uid == me["id"]:
+            raise HTTPException(400, "Không tự xoá tài khoản đang dùng")
+        api.auth.delete_user(uid)
+        return {"ok": True}
+
+    # ------------------------------------------------------------ hệ thống
+    @app.get("/api/system")
+    def system(refresh: bool = False, _: dict = Depends(current_user)):
+        busy = api.db.one("SELECT COUNT(*) AS n FROM jobs WHERE state='running'")["n"]
+        return {
+            "engine": api.engine_info(refresh),
+            "engine_dir": str(s.engine_dir),
+            "media_dir": str(s.media_dir),
+            "workers": s.workers,
+            "running": busy,
+            "telegram": {"configured": bool(s.telegram_token), "chats": len(s.telegram_chat_ids),
+                         "bot_running": api.bot.alive, "last_error": api.db.meta_get("bot_last_error")},
+            "webhook_signed": bool(s.webhook_secret),
+        }
+
+    @app.get("/api/node-types")
+    def node_types(_: dict = Depends(current_user)):
+        return node_mod.catalog()
+
+    @app.get("/api/stats")
+    def stats(_: dict = Depends(current_user)):
+        rows = api.db.q("SELECT state, COUNT(*) AS n FROM jobs GROUP BY state")
+        return {r["state"]: r["n"] for r in rows}
+
+    # ------------------------------------------------------------ job
+    def job_view(job: dict, full: bool = False) -> dict:
+        wf = api.db.one("SELECT id, name FROM workflows WHERE id=?", (job["workflow_id"],))
+        last = api.db.q("SELECT node_id, node_name, node_type, status FROM node_runs WHERE job_id=? ORDER BY id", (job["id"],))
+        seen: dict[str, dict] = {}
+        for r in last:
+            seen[r["node_id"]] = r
+        out = {**job, "workflow": wf, "steps": list(seen.values())}
+        if job["state"] == "waiting" and job["cursor"]:
+            out["gate_node"] = job["cursor"][0].get("node")
+        if full:
+            out["runs"] = api.db.q("SELECT * FROM node_runs WHERE job_id=? ORDER BY id", (job["id"],))
+            out["events"] = api.db.q("SELECT * FROM events WHERE job_id=? ORDER BY id", (job["id"],))
+            if wf:
+                out["graph"] = api.db.one("SELECT graph FROM workflows WHERE id=?", (wf["id"],))["graph"]
+        return out
+
+    def get_job(jid: int) -> dict:
+        job = api.db.job(jid)
+        if not job:
+            raise HTTPException(404, "Không có job này")
+        return job
+
+    @app.get("/api/jobs")
+    def jobs_list(tab: str = "open", q: str = "", label: str = "", _: dict = Depends(current_user)):
+        states = {"open": OPEN_STATES, "waiting": ("waiting",), "closed": CLOSED_STATES, "all": OPEN_STATES + CLOSED_STATES}
+        st = states.get(tab, OPEN_STATES)
+        sql = "SELECT * FROM jobs WHERE state IN (%s)" % ",".join("?" * len(st))
+        args: list = list(st)
+        if q:
+            sql += " AND (title LIKE ? OR link LIKE ? OR series LIKE ? OR CAST(id AS TEXT)=?)"
+            args += [f"%{q}%", f"%{q}%", f"%{q}%", q.lstrip("#")]
+        sql += " ORDER BY id DESC LIMIT 300"
+        rows = api.db.q(sql, tuple(args))
+        if label:
+            rows = [r for r in rows if label.lower() in [x.lower() for x in r["labels"]]]
+        counts = {k: api.db.one("SELECT COUNT(*) AS n FROM jobs WHERE state IN (%s)" % ",".join("?" * len(v)), v)["n"]
+                  for k, v in states.items() if k != "all"}
+        return {"jobs": [job_view(r) for r in rows], "counts": counts}
+
+    @app.post("/api/jobs")
+    def jobs_create(data: JobIn, user: dict = Depends(current_user)):
+        return job_view(api.create_job(data, user["display_name"]))
+
+    @app.get("/api/jobs/{jid}")
+    def jobs_get(jid: int, _: dict = Depends(current_user)):
+        return job_view(get_job(jid), full=True)
+
+    @app.get("/api/jobs/{jid}/logs")
+    def jobs_logs(jid: int, after: int = 0, limit: int = 500, _: dict = Depends(current_user)):
+        get_job(jid)
+        return api.db.q("SELECT id, node_id, ts, msg FROM logs WHERE job_id=? AND id>? ORDER BY id LIMIT ?",
+                        (jid, after, min(limit, 2000)))
+
+    @app.post("/api/jobs/{jid}/approve")
+    def jobs_approve(jid: int, data: DecisionIn, user: dict = Depends(current_user)):
+        return job_view(api.decide(jid, True, data.note, user))
+
+    @app.post("/api/jobs/{jid}/reject")
+    def jobs_reject(jid: int, data: DecisionIn, user: dict = Depends(current_user)):
+        return job_view(api.decide(jid, False, data.note, user))
+
+    @app.post("/api/jobs/{jid}/stop")
+    def jobs_stop(jid: int, user: dict = Depends(current_user)):
+        job = get_job(jid)
+        if job["state"] == "running":
+            api.executor.request_stop(jid)
+        elif job["state"] in ("queued", "waiting"):
+            api.db.update_job(jid, state="stopped")
+        else:
+            raise HTTPException(409, "Job không chạy")
+        api.db.event(jid, "system", user["display_name"], "yêu cầu dừng job")
+        return job_view(api.db.job(jid))
+
+    @app.post("/api/jobs/{jid}/retry")
+    def jobs_retry(jid: int, user: dict = Depends(current_user)):
+        job = get_job(jid)
+        if job["state"] not in ("failed", "stopped"):
+            raise HTTPException(409, "Chỉ chạy lại job lỗi hoặc đã dừng")
+        api.db.update_job(jid, state="queued", error="")
+        api.db.event(jid, "system", user["display_name"], "chạy lại từ bước dở")
+        api.runner.wake()
+        return job_view(api.db.job(jid))
+
+    @app.post("/api/jobs/{jid}/restart")
+    def jobs_restart(jid: int, user: dict = Depends(current_user)):
+        job = get_job(jid)
+        if job["state"] in ("running", "queued"):
+            raise HTTPException(409, "Job đang chạy hoặc đang chờ chạy")
+        api.db.update_job(jid, state="queued", error="", cursor=[], progress=0)
+        api.db.event(jid, "system", user["display_name"], "chạy lại từ đầu (dùng lại file đã có)")
+        api.runner.wake()
+        return job_view(api.db.job(jid))
+
+    @app.post("/api/jobs/{jid}/close")
+    def jobs_close(jid: int, user: dict = Depends(current_user)):
+        job = get_job(jid)
+        if job["state"] == "running":
+            raise HTTPException(409, "Dừng job trước khi đóng")
+        api.db.update_job(jid, state="cancelled", cursor=[])
+        api.db.event(jid, "system", user["display_name"], "đóng job")
+        return job_view(api.db.job(jid))
+
+    @app.post("/api/jobs/{jid}/comment")
+    def jobs_comment(jid: int, data: CommentIn, user: dict = Depends(current_user)):
+        get_job(jid)
+        text = data.text.strip()
+        if not text:
+            raise HTTPException(400, "Bình luận trống")
+        api.db.event(jid, "comment", user["display_name"], text[:4000])
+        return {"ok": True}
+
+    @app.delete("/api/jobs/{jid}")
+    def jobs_delete(jid: int, _: dict = Depends(admin_user)):
+        job = get_job(jid)
+        if job["state"] == "running":
+            raise HTTPException(409, "Dừng job trước khi xoá")
+        for t in ("node_runs", "logs", "events"):
+            api.db.x(f"DELETE FROM {t} WHERE job_id=?", (jid,))
+        api.db.x("DELETE FROM jobs WHERE id=?", (jid,))
+        return {"ok": True, "note": "Chỉ xoá trong dashboard, file video/phụ đề vẫn giữ nguyên"}
+
+    # ------------------------------------------------------------ quy trình
+    @app.get("/api/workflows")
+    def wf_list(_: dict = Depends(current_user)):
+        rows = api.db.q("SELECT id, name, description, active, graph, updated_at FROM workflows ORDER BY id")
+        for r in rows:
+            r["nodes"] = len(r["graph"].get("nodes", []))
+            r.pop("graph")
+            r["jobs"] = api.db.one("SELECT COUNT(*) AS n FROM jobs WHERE workflow_id=?", (r["id"],))["n"]
+        return rows
+
+    @app.get("/api/workflows/{wid}")
+    def wf_get(wid: int, _: dict = Depends(current_user)):
+        r = api.db.one("SELECT * FROM workflows WHERE id=?", (wid,))
+        if not r:
+            raise HTTPException(404, "Không có quy trình này")
+        r["problems"] = validate(r["graph"])
+        return r
+
+    def check_graph(graph: dict):
+        problems = validate(graph)
+        if problems:
+            raise HTTPException(400, "; ".join(problems))
+
+    @app.post("/api/workflows")
+    def wf_create(data: WorkflowIn, _: dict = Depends(admin_user)):
+        check_graph(data.graph)
+        now = time.time()
+        wid = api.db.insert("workflows", name=data.name.strip() or "Quy trình mới", description=data.description,
+                            graph=data.graph, active=1 if data.active else 0, created_at=now, updated_at=now)
+        return wf_get(wid)
+
+    @app.put("/api/workflows/{wid}")
+    def wf_update(wid: int, data: WorkflowIn, _: dict = Depends(admin_user)):
+        if not api.db.one("SELECT id FROM workflows WHERE id=?", (wid,)):
+            raise HTTPException(404, "Không có quy trình này")
+        check_graph(data.graph)
+        api.db.update("workflows", wid, name=data.name.strip() or "Quy trình", description=data.description,
+                      graph=data.graph, active=1 if data.active else 0, updated_at=time.time())
+        return wf_get(wid)
+
+    @app.delete("/api/workflows/{wid}")
+    def wf_delete(wid: int, _: dict = Depends(admin_user)):
+        n = api.db.one("SELECT COUNT(*) AS n FROM jobs WHERE workflow_id=? AND state IN ('queued','running','waiting')", (wid,))["n"]
+        if n:
+            raise HTTPException(409, f"Còn {n} job đang dùng quy trình này")
+        api.db.x("DELETE FROM workflows WHERE id=?", (wid,))
+        return {"ok": True}
+
+    # ------------------------------------------------------------ hook (admin)
+    def check_hook(data: HookIn):
+        if data.event not in EVENTS:
+            raise HTTPException(400, f"Sự kiện phải là một trong: {', '.join(EVENTS)}")
+        if data.action not in ACTIONS:
+            raise HTTPException(400, f"Hành động phải là một trong: {', '.join(ACTIONS)}")
+        if data.action == "webhook" and not str(data.config.get("url", "")).startswith(("http://", "https://")):
+            raise HTTPException(400, "Webhook cần URL http(s)://")
+
+    @app.get("/api/hooks")
+    def hooks_list(_: dict = Depends(current_user)):
+        rows = api.db.q("SELECT * FROM hooks ORDER BY id")
+        for r in rows:
+            r["last"] = api.db.one("SELECT ok, status, detail, created_at FROM hook_deliveries WHERE hook_id=? ORDER BY id DESC LIMIT 1",
+                                   (r["id"],))
+        return {"hooks": rows, "events": EVENTS, "actions": ACTIONS}
+
+    @app.post("/api/hooks")
+    def hooks_create(data: HookIn, _: dict = Depends(admin_user)):
+        check_hook(data)
+        hid = api.db.insert("hooks", name=data.name, event=data.event, match=data.match, action=data.action,
+                            config=data.config, enabled=1 if data.enabled else 0, created_at=time.time())
+        return api.db.one("SELECT * FROM hooks WHERE id=?", (hid,))
+
+    @app.put("/api/hooks/{hid}")
+    def hooks_update(hid: int, data: HookIn, _: dict = Depends(admin_user)):
+        if not api.db.one("SELECT id FROM hooks WHERE id=?", (hid,)):
+            raise HTTPException(404, "Không có hook này")
+        check_hook(data)
+        api.db.update("hooks", hid, name=data.name, event=data.event, match=data.match, action=data.action,
+                      config=data.config, enabled=1 if data.enabled else 0)
+        return api.db.one("SELECT * FROM hooks WHERE id=?", (hid,))
+
+    @app.delete("/api/hooks/{hid}")
+    def hooks_delete(hid: int, _: dict = Depends(admin_user)):
+        api.db.x("DELETE FROM hooks WHERE id=?", (hid,))
+        return {"ok": True}
+
+    @app.post("/api/hooks/{hid}/test")
+    def hooks_test(hid: int, _: dict = Depends(admin_user)):
+        h = api.db.one("SELECT * FROM hooks WHERE id=?", (hid,))
+        if not h:
+            raise HTTPException(404, "Không có hook này")
+        fake = {"id": 0, "title": "Job thử", "labels": [], "state": "waiting", "vars": {"out": "thu.vietsub.mp4"},
+                "workflow_id": 0}
+        ok, detail = api.notifier.deliver(h, h["event"], fake, {"node": {"id": "test", "name": "Gửi thử"},
+                                                                 "error": "lỗi thử", "message": "tin nhắn thử"})
+        return {"ok": ok, "detail": detail}
+
+    @app.get("/api/hook-deliveries")
+    def deliveries(limit: int = 50, _: dict = Depends(current_user)):
+        return api.db.q("SELECT d.*, h.name AS hook_name FROM hook_deliveries d LEFT JOIN hooks h ON h.id=d.hook_id "
+                        "ORDER BY d.id DESC LIMIT ?", (min(limit, 500),))
+
+    # ------------------------------------------------------------ giao diện (web/dist)
+    dist = ROOT / "web" / "dist"
+    if (dist / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404, "Không có API này")
+        f = (dist / path).resolve()
+        if path and f.is_file() and dist.resolve() in f.parents:
+            return FileResponse(f)
+        index = dist / "index.html"
+        if index.exists():
+            return FileResponse(index)
+        return JSONResponse({"detail": "Chưa build giao diện: cd web && npm install && npm run build"}, status_code=503)
+
+    return app

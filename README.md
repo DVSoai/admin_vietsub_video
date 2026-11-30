@@ -1,0 +1,252 @@
+# Admin Vietsub — dashboard quản lý job vietsub
+
+Bảng điều khiển chạy trên máy (local) cho kênh vietsub / lồng tiếng.
+
+- **Job như issue GitHub**: mỗi phim / tập là một job, có nhãn, bình luận và lịch sử hoạt động.
+- **Quy trình dạng node kiểu n8n**: kéo thả các bước tải, dịch, kiểm tra, cổng duyệt, xuất video; nối dây và rẽ nhánh.
+- **Hook**: tự báo Telegram hoặc gọi webhook (vd sang n8n) khi có sự kiện.
+- **Cổng duyệt bắt buộc**: không job nào tự xuất video hay đăng khi chưa có người bấm **Duyệt**.
+- **Đăng nhập tài khoản**: phân quyền admin / thành viên.
+
+Phần việc nặng (tải Bilibili, nghe giọng, dịch bằng AI, in phụ đề) do **engine** [vietsub_video](https://github.com/DVSoai/vietsub_video) làm, qua lệnh `python -m app.cli`. Dashboard chỉ điều phối các bước, không tự dịch hay xuất video.
+
+```
+Trình duyệt (React) ──HTTP──▶ Server Python (FastAPI + SQLite) ──tiến trình con──▶ vietsub_video: python -m app.cli …
+                                    │  hàng chờ, bộ chạy quy trình, hook
+Telegram ◀──── bot / thông báo ─────┘
+```
+
+---
+
+## Mục lục
+
+1. [Cần có gì](#1-cần-có-gì)
+2. [Cài và chạy lần đầu](#2-cài-và-chạy-lần-đầu)
+3. [Cấu hình `.env`](#3-cấu-hình-env)
+4. [Dùng dashboard](#4-dùng-dashboard)
+5. [Quy trình mẫu “Vietsub cơ bản”](#5-quy-trình-mẫu-vietsub-cơ-bản)
+6. [Các loại node](#6-các-loại-node)
+7. [Hook và Telegram](#7-hook-và-telegram)
+8. [Tài khoản và bảo mật](#8-tài-khoản-và-bảo-mật)
+9. [Phát triển](#9-phát-triển)
+10. [Xử lý sự cố](#10-xử-lý-sự-cố)
+11. [Lộ trình](#11-lộ-trình)
+
+---
+
+## 1. Cần có gì
+
+| Thứ | Vì sao |
+|---|---|
+| Windows 10/11, **Python 3.11+** | chạy server dashboard |
+| Repo **vietsub_video**, nhánh có `app/cli.py` (từ `feat/cli`) | engine làm tải / dịch / xuất. Chạy được `python main.py` và đã nhập key AI trong app |
+| **Node.js LTS** (chỉ khi build giao diện) | build giao diện React một lần. Chạy dashboard thì không cần Node |
+| (tuỳ chọn) Bot Telegram | tạo job bằng link và bấm duyệt từ điện thoại |
+
+> Key AI, kiểu chữ phụ đề, che chữ cứng, logo… **vẫn chỉnh trong app Subtitle Translator**, lưu ở `vietsub_video/data/settings.json`. Dashboard dùng đúng cài đặt đó.
+> Key được mã hoá bằng DPAPI, nên dashboard phải chạy **trên cùng tài khoản Windows** với app.
+
+## 2. Cài và chạy lần đầu
+
+```powershell
+git clone https://github.com/DVSoai/admin_vietsub_video.git
+cd admin_vietsub_video
+copy .env.example .env        # rồi mở .env, sửa ENGINE_DIR trỏ tới thư mục vietsub_video
+run.bat
+```
+
+`run.bat` sẽ làm lần lượt:
+
+1. Tạo môi trường `.venv` và cài thư viện server.
+2. Build giao diện vào `web/dist`, nếu chưa có (cần Node.js).
+3. Chạy server ở <http://127.0.0.1:8787>.
+
+Mở trình duyệt vào địa chỉ đó. **Lần đầu**, trang yêu cầu **tạo tài khoản admin**. Sau đó vào **Cài đặt** và bấm **Kiểm tra lại engine**: phải thấy trạng thái *Sẵn sàng*, danh sách nguồn AI và ffmpeg.
+
+Chạy tay, không dùng `run.bat`:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+cd web && npm install && npm run build && cd ..
+.venv\Scripts\python -m server
+```
+
+## 3. Cấu hình `.env`
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `ENGINE_DIR` | `..\vs\vietsub_video` | thư mục repo engine (có `app/cli.py`) |
+| `ENGINE_PYTHON` | python đang chạy dashboard | python có đủ thư viện của engine. Engine dùng venv riêng thì trỏ tới `...\venv\Scripts\python.exe` của nó |
+| `MEDIA_DIR` | `%USERPROFILE%\Videos\vietsub_jobs` | nơi lưu video / phụ đề, mỗi **bộ phim** một thư mục con |
+| `DATA_DIR` | `.\data` | database `dashboard.db` |
+| `HOST`, `PORT` | `127.0.0.1`, `8787` | chỉ nghe trên máy này |
+| `COOKIE_SECURE` | `0` | đặt `1` khi chạy sau HTTPS |
+| `WORKERS` | `1` | số job chạy song song (máy một GPU thì để 1) |
+| `TELEGRAM_BOT_TOKEN` | — | token bot từ @BotFather |
+| `TELEGRAM_CHAT_IDS` | — | ID **dạng số** của các chat được phép, cách nhau bằng dấu phẩy |
+| `WEBHOOK_SECRET` | — | khoá ký HMAC cho hook webhook |
+
+## 4. Dùng dashboard
+
+### Job
+- Bấm **Job mới từ link** và điền:
+  - **Link**: Bilibili / Douyin…
+  - **Tên** và **Bộ phim**: các tập cùng bộ phim nằm chung một thư mục, nên dùng chung `thuat_ngu.json` (thuật ngữ) và `sua_ten.json` (tên sai → đúng).
+  - **Nhãn** và **ghi chú**.
+- Job vào hàng chờ và chạy theo quy trình. Danh sách job hiện:
+  - thanh tiến trình theo từng bước;
+  - trạng thái: *Hàng chờ / Đang chạy / Chờ duyệt / Lỗi / Đã dừng / Xong / Đã đóng*;
+  - khung vàng **“đang chờ bạn duyệt”** ở trên cùng.
+- **Trang chi tiết job** gồm:
+  - từng bước đã chạy, thời gian chạy, lỗi nếu có;
+  - **thẻ cổng duyệt**: số câu, số lỗi, số cảnh báo, số tên đã tự sửa, và danh sách câu cần xem;
+  - nhật ký chạy trực tiếp, hoạt động và bình luận;
+  - các nút **Dừng**, **Chạy lại từ bước dở**, **Chạy lại từ đầu** (dùng lại file đã có), **Đóng job**, **Xoá** (chỉ admin; chỉ xoá trong dashboard, file trên máy vẫn giữ).
+- Muốn sửa phụ đề bằng tay trước khi duyệt: mở file `.vi.srt` bằng **Sửa phụ đề** trong app Subtitle Translator, lưu lại, rồi bấm **Duyệt**.
+
+### Quy trình (trình sửa node)
+- **Thêm node**: bảng bên trái.
+- **Nối dây**: kéo từ chấm bên phải của node (cổng ra) sang node khác. Node IF có hai cổng *đúng / sai*; cổng duyệt có hai cổng *Duyệt / Yêu cầu sửa*.
+- **Xoá**: chọn node hoặc dây rồi bấm **Delete**.
+- **Sửa node**: bấm vào node để mở bảng cấu hình bên phải (tham số, số lần thử lại khi lỗi).
+- **Lưu**: server kiểm tra sơ đồ trước khi lưu, ví dụ cấm nối dây vào trigger, cấm cổng không tồn tại, bắt buộc có trigger.
+- **Tab “Lần chạy”** (giống Executions của n8n): chọn một job để tô màu node đã chạy (✓ xong, ‖ chờ duyệt, ! lỗi) và dây đã đi qua. Bấm vào node để xem *dữ liệu ra*.
+
+### Hook
+Mỗi hook có dạng **khi sự kiện → làm việc**. Ví dụ `gate.waiting → gửi Telegram có nút Duyệt`, hay `job.done → gọi webhook n8n`.
+- Có thể lọc theo nhãn job hoặc theo loại node.
+- Có công tắc bật/tắt, nút **Gửi thử**, và bảng **lần gửi gần đây**.
+
+## 5. Quy trình mẫu “Vietsub cơ bản”
+
+Tạo sẵn khi chạy lần đầu:
+
+```
+Telegram Trigger ┐
+Job mới ─────────┴─▶ Tải video ─▶ Dịch ─▶ Kiểm tra ─▶ IF còn lỗi? ──sai──▶ ⏸ Duyệt phụ đề ──Duyệt──▶ Xuất video
+                                    ▲                    │đúng                │Yêu cầu sửa
+                                    │                    ▼                    │
+                                    │    IF dịch bù < 3 lần? ──đúng──▶ Dịch bù (fix) ─▶ (quay lại Kiểm tra)
+                                    │                    │sai ─▶ ⏸ Duyệt phụ đề (kèm danh sách lỗi)
+                                    └─────────────────────────────────────────┘
+Error Trigger ─▶ Báo lỗi Telegram
+```
+
+- **Kiểm tra** dùng `sua_ten.json` của bộ phim để tự sửa tên sai, ví dụ `Kỷ Bạch → Quý Bạch`, rồi đếm:
+  - câu trống;
+  - câu còn chữ Hán;
+  - câu đọc nhanh hơn 20 ký tự/giây;
+  - câu chồng giờ.
+- File `<thư mục bộ phim>/sua_ten.json`:
+  ```json
+  {"fix": [{"wrong": "Kỷ Bạch", "right": "Quý Bạch"}, {"wrong": "đồ ăn vặt", "right": "linh thạch"}]}
+  ```
+- **Xuất video** không ghi đè bản cũ: nếu đã có `tên.vietsub.mp4`, bản mới thành `tên.vietsub-v2.mp4`.
+
+## 6. Các loại node
+
+| Nhóm | Node | Làm gì | Cổng ra |
+|---|---|---|---|
+| Trigger | Job mới, Telegram Trigger | điểm bắt đầu theo nguồn job | main |
+| | Error Trigger | chạy khi một node bất kỳ lỗi | main |
+| Engine | Tải video | `app.cli download` | main |
+| | Dịch | `app.cli translate` (nghe giọng nếu chưa có `.zh.srt`; `mode=fix` chỉ dịch câu sót) | main |
+| | Kiểm tra | `app.cli check --apply` → `vars.report` | main |
+| | Xuất video | `app.cli render` (kiểu chữ / che chữ / logo theo app) | main |
+| Logic | IF | so một trường (`vars.report.errors > 0`, `job.labels contains hài`…) | đúng / sai |
+| | Switch | rẽ theo giá trị (vd nhãn) | mỗi nhánh + “khác” |
+| | Merge | gộp nhánh | main |
+| Cổng duyệt | Cổng duyệt | dừng hẳn tới khi có người duyệt, không có hạn chờ | Duyệt / Yêu cầu sửa |
+| Thông báo | Telegram, Webhook | gửi tin, gọi URL | main |
+
+Chi tiết tham số, dữ liệu mỗi node ghi vào `vars`, và cách thêm loại node mới: [docs/NODE.md](docs/NODE.md).
+
+## 7. Hook và Telegram
+
+1. Tạo bot bằng @BotFather, lấy token rồi điền vào `TELEGRAM_BOT_TOKEN`.
+2. Lấy **ID dạng số** của bạn (nhắn @userinfobot) hoặc của nhóm, điền vào `TELEGRAM_CHAT_IDS`.
+3. Khởi động lại dashboard. Trang Cài đặt phải hiện *Bot Telegram: Đang chạy*.
+4. Vào **Người dùng** và điền **Telegram ID** cho từng tài khoản được phép **bấm Duyệt** trên Telegram.
+5. Vào **Hook** và bật *Báo chờ duyệt*, *Báo job xong*.
+
+Cách dùng: gửi cho bot một tin có link (kèm ghi chú nếu muốn), bot tạo job. Khi job tới cổng duyệt, bot gửi tin có nút **✅ Duyệt / ✏ Yêu cầu sửa**. Lệnh `/jobs` liệt kê các job đang mở.
+
+Webhook gửi `POST` JSON `{"event", "job", "node", …}`. Nếu đặt `WEBHOOK_SECRET`, request kèm header `X-Vietsub-Signature: sha256=<HMAC của body>`.
+
+## 8. Tài khoản và bảo mật
+
+- **Bắt buộc đăng nhập**, không có chế độ khách. Người đầu tiên mở dashboard tạo tài khoản admin, chỉ làm được một lần.
+- **Admin**: quy trình, hook, người dùng, xoá job.
+- **Thành viên**: xem, tạo job, duyệt / yêu cầu sửa, bình luận, dừng / chạy lại job.
+- **Mật khẩu**: băm bằng scrypt, cần ít nhất 8 ký tự, có cả chữ và số.
+- **Phiên đăng nhập**: cookie `HttpOnly`, `SameSite=Strict`, hạn 7 ngày. Database chỉ lưu sha256 của token.
+- **Chống dò mật khẩu**: sai 5 lần thì khoá 15 phút.
+- **Chống CSRF**: mọi request ghi phải có header `X-Requested-With`.
+- **Đổi hoặc đặt lại mật khẩu** thì phiên ở mọi nơi bị đăng xuất. Hệ thống luôn giữ ít nhất một admin đang hoạt động.
+- **Telegram**: chỉ nhận tin từ chat có trong allowlist, xét theo ID số. Muốn duyệt bằng nút thì Telegram ID phải liên kết với một tài khoản dashboard.
+- **Engine chạy bằng danh sách lệnh cố định** (`download / translate / check / render`). Tham số không đi qua shell. Tiêu đề và phụ đề video không bao giờ thành lệnh.
+- **Mặc định chỉ nghe `127.0.0.1`.** Muốn truy cập từ máy khác, đặt dashboard sau reverse proxy HTTPS (Caddy, nginx…) và bật `COOKIE_SECURE=1`.
+- **Không commit `.env` và `data/`** (đã có trong `.gitignore`).
+
+## 9. Phát triển
+
+Cấu trúc thư mục:
+
+```
+server/         FastAPI + SQLite (Python)
+  main.py       API, đăng nhập, phục vụ web/dist
+  auth.py       tài khoản, phiên, khoá khi sai nhiều
+  workflow.py   kiểm tra sơ đồ + bộ chạy job theo dây nối
+  nodes.py      các loại node (tham số, cổng ra, hàm chạy)
+  engine.py     gọi vietsub_video qua CLI (JSON Lines) + FakeEngine cho test
+  runner.py     hàng chờ job (luồng nền)
+  hooks.py      hook Telegram / webhook (HMAC), lịch sử gửi
+  bot.py        bot Telegram (tạo job, nút duyệt)
+  seed.py       quy trình mẫu, hook mẫu
+web/            React 19 + TypeScript + Vite + Tailwind CSS v4 + shadcn/ui + React Flow
+  src/pages/    Jobs, Job, Workflows, WorkflowEditor, Hooks, Users, Settings
+  src/components/ui/  thành phần shadcn (sinh bằng `npx shadcn add …`)
+tests/          pytest (engine giả + một test nối engine thật nếu có)
+docs/           quy ước, kiến trúc, node, giao thức engine
+```
+
+Chạy khi phát triển (hai cửa sổ):
+
+```powershell
+.venv\Scripts\python -m server          # API ở :8787
+cd web; npm run dev                      # giao diện ở http://localhost:5173 (tự chuyển /api sang :8787)
+```
+
+Kiểm tra trước khi commit:
+
+```powershell
+.venv\Scripts\python -m pytest -q        # backend
+cd web; npm run typecheck; npm run build # frontend
+```
+
+Quy ước code, đặt tên, commit: [docs/QUY_UOC.md](docs/QUY_UOC.md). Kiến trúc chi tiết: [docs/KIEN_TRUC.md](docs/KIEN_TRUC.md). Giao thức engine: [docs/ENGINE_CLI.md](docs/ENGINE_CLI.md).
+
+## 10. Xử lý sự cố
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Cài đặt → engine *Lỗi: Không thấy …/app/cli.py* | `ENGINE_DIR` sai, hoặc repo vietsub_video chưa ở nhánh có CLI (`git checkout feat/cli` hoặc nhánh `main` sau khi đã merge) |
+| Job lỗi *Chưa nhập API key* (mã 3) | mở app Subtitle Translator → Cài đặt AI → thêm key, rồi bấm **Chạy lại từ bước dở** |
+| *Không giải mã được key* | dashboard đang chạy dưới tài khoản Windows khác với app. Chạy cùng tài khoản |
+| Douyin lỗi khi tải | trong node **Tải video**, chọn *Cookie trình duyệt* = firefox / edge / chrome (trình duyệt đã đăng nhập Douyin) |
+| Bilibili không lấy được phụ đề có sẵn | đăng nhập Bilibili trong app (tab Tìm & tải). Không có phụ đề thì bước Dịch tự nghe giọng |
+| Trang trắng *Chưa build giao diện* | `cd web && npm install && npm run build` |
+| Tắt dashboard giữa chừng | job đang chạy chuyển thành *Lỗi* khi mở lại. Bấm **Chạy lại từ bước dở** (file `.part` vẫn còn để tải tiếp) |
+
+## 11. Lộ trình
+
+- [ ] Node **Lồng tiếng** (VieNeu), cần thêm lệnh `dub` vào CLI của engine, kèm cổng duyệt giọng
+- [ ] Node **Đăng YouTube (Riêng tư)**: project Google API phải qua audit thì mới chuyển video sang Công khai được
+- [ ] Node **OCR** cho phim có chữ cứng mà không có phụ đề
+- [ ] Đẩy cập nhật trực tiếp (SSE) thay cho việc tự tải lại mỗi 2–3 giây
+- [ ] Xuất / nhập quy trình ra file JSON
+
+---
+
+Dashboard chỉ dùng cho nội dung bạn có quyền sử dụng. Khi đăng lại video, chủ kênh tự chịu trách nhiệm về bản quyền.

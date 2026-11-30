@@ -1,0 +1,23 @@
+# Bí mật & dữ liệu chạy — không bao giờ commit
+.env
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Web
+web/node_modules/
+web/dist/
+web/*.tsbuildinfo
+
+# Máy / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

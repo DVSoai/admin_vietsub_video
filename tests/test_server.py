@@ -171,8 +171,8 @@ def test_job_dung_o_cong_duyet_roi_xong(tmp_path):
     j = c.get(f"/api/jobs/{job['id']}").json()
     assert j["state"] == "waiting" and j["gate_node"] == "gate1"
     assert j["vars"]["report"]["names_fixed"] == 1
-    assert [x[0] for x in eng.calls] == ["download", "translate", "check"]
-    assert "Quy Bach" in eng.calls[0][1][2]                         # thư mục bộ phim
+    assert [x[0] for x in eng.calls if x[0] != "episodes"] == ["download", "translate", "check"]
+    assert "Quy Bach" in eng.calls[1][1][2]                        # thư mục bộ phim
     assert not any(x[0] == "render" for x in eng.calls)              # chưa duyệt thì chưa xuất
     r = c.post(f"/api/jobs/{job['id']}/approve", json={"note": "ok"}, headers=H)
     assert r.json()["state"] == "queued"
@@ -193,8 +193,8 @@ def test_con_loi_thi_dich_bu(tmp_path):
     login_admin(c)
     job = c.post("/api/jobs", json={"link": "https://b23.tv/abc"}, headers=H).json()
     api.runner.run_once()
-    cmds = [x for x in eng.calls]
-    assert [x[0] for x in cmds] == ["download", "translate", "check", "translate", "check"]
+    cmds = [x for x in eng.calls if x[0] != "episodes"]
+    assert [x[0] for x in cmds if x[0] != "episodes"] == ["download", "translate", "check", "translate", "check"]
     assert "fix" in cmds[3][1]
     assert api.db.job(job["id"])["state"] == "waiting"
 
@@ -500,3 +500,72 @@ def test_telegram_chi_duyet_nguoi_da_lien_ket(tmp_path):
 def test_api_can_dang_nhap(tmp_path, path):
     c, _, _ = make(tmp_path)
     assert c.get(path).status_code == 401
+
+
+# ---------------------------------------------------------------- một link nhiều tập
+def series_info(n=12, current=4):
+    return {"site": "Bilibili", "title": "黑暗裁决", "kind": "season", "count": n, "current": current,
+            "episodes": [{"n": i, "url": f"https://www.bilibili.com/video/BV{i:010d}", "title": f"{i:02d} · tập {i}",
+                          "duration": 120} for i in range(1, n + 1)]}
+
+
+def test_chon_tap():
+    from server.episodes import parse, split_note
+    assert parse("", 5) == [1, 2, 3, 4, 5] and parse("tất cả", 3) == [1, 2, 3]
+    assert parse("3-5", 10) == [3, 4, 5] and parse("1,3, 5-6", 10) == [1, 3, 5, 6] and parse("8-20", 10) == [8, 9, 10]
+    assert parse("này", 10, current=4) == [4] and parse("10-8", 12) == [8, 9, 10]
+    with pytest.raises(ValueError):
+        parse("abc", 5)
+    with pytest.raises(ValueError):
+        parse("20-30", 5)
+    assert split_note("tập 1-10 sư tôn, hài") == ("1-10", "sư tôn, hài")
+    assert split_note("nam chính Quý Bạch") == ("", "nam chính Quý Bạch")
+    assert split_note("hài tap 2,4") == ("2,4", "hài")
+
+
+def test_link_nhieu_tap_tao_moi_tap_mot_job(tmp_path):
+    resp = ok_responses()
+    resp["episodes"] = series_info()
+    c, api, eng = make(tmp_path, resp)
+    login_admin(c)
+    r = c.post("/api/jobs", json={"link": "https://b23.tv/abc", "episodes": "2-4", "note": "sư tôn"}, headers=H)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert len(d["batch"]) == 3 and d["episodes_total"] == 12
+    jobs = [api.db.job(i) for i in d["batch"]]
+    assert [j["title"] for j in jobs] == ["黑暗裁决 - Tập 2", "黑暗裁决 - Tập 3", "黑暗裁决 - Tập 4"]
+    assert all(j["series"] == "黑暗裁决" and j["note"] == "sư tôn" for j in jobs)
+    assert jobs[0]["link"].endswith("BV0000000002")
+    api.runner.run_once()                                           # tập 2 chạy trước, tải đúng link của tập
+    assert [a for cmd, a in eng.calls if cmd == "download"][0][0].endswith("BV0000000002")
+    # để trống = cả bộ; vượt giới hạn -> báo cách chia
+    assert len(c.post("/api/jobs", json={"link": "https://b23.tv/abc"}, headers=H).json()["batch"]) == 12
+    c2, api2, _ = make(tmp_path / "b", resp, env={"MAX_EPISODES": "5"})
+    login_admin(c2)
+    bad = c2.post("/api/jobs", json={"link": "https://b23.tv/abc"}, headers=H)
+    assert bad.status_code == 400 and "1-5" in bad.json()["detail"]
+    assert c2.post("/api/jobs", json={"link": "https://b23.tv/abc", "episodes": "xyz"}, headers=H).status_code == 400
+
+
+def test_link_mot_tap_hoac_engine_loi_van_tao_mot_job(tmp_path):
+    resp = ok_responses()
+    resp["episodes"] = EngineError("mạng lỗi", 1)
+    c, api, _ = make(tmp_path, resp)
+    login_admin(c)
+    d = c.post("/api/jobs", json={"link": "https://b23.tv/abc", "title": "Thử"}, headers=H).json()
+    assert d["batch"] == [d["id"]] and d["title"] == "Thử"
+
+
+def test_telegram_gui_link_nhieu_tap(tmp_path):
+    resp = ok_responses()
+    resp["episodes"] = series_info()
+    c, api, _ = make(tmp_path, resp, env={"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_IDS": "111"})
+    login_admin(c)
+    replies = []
+    api.bot.http_get = lambda url, params: replies.append(params) or {"ok": True}
+    api.bot.handle({"message": {"chat": {"id": 111}, "from": {"id": 5}, "text": "https://b23.tv/abc tập 1-3 sư tôn"}})
+    rows = api.db.q("SELECT title, note, labels FROM jobs ORDER BY id")
+    assert [r["title"] for r in rows] == [f"黑暗裁决 - Tập {i}" for i in (1, 2, 3)] and rows[0]["note"] == "sư tôn"
+    assert "3/12 tập" in replies[-1]["text"]
+    api.bot.handle({"message": {"chat": {"id": 111}, "from": {"id": 5}, "text": "https://b23.tv/abc tập 50-60"}})
+    assert "Không tạo được job" in replies[-1]["text"]

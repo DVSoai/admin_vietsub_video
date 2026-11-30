@@ -67,6 +67,7 @@ class JobIn(BaseModel):
     note: str = ""
     series: str = ""
     workflow_id: int | None = None
+    episodes: str = ""          # link nhiều tập: "" = tất cả · "3-10" · "1,3,5" · "này" = đúng tập trong link
 
 
 class DecisionIn(BaseModel):
@@ -155,10 +156,47 @@ class Api:
         self.runner.wake()
         return job
 
-    def create_job_from_bot(self, link: str, note: str, telegram_id, name: str) -> dict:
+    def create_jobs(self, data: JobIn, actor: str, source: str = "dashboard") -> tuple[list[dict], dict]:
+        """Link nhiều tập -> mỗi tập một job (chung tên bộ phim). Link một tập -> một job như cũ."""
+        from .episodes import parse
+        link = data.link.strip()
+        if not link:
+            raise HTTPException(400, "Thiếu link")
+        try:
+            info = self.engine.run("episodes", [link], timeout=90) or {}
+        except EngineError as e:
+            if e.code == 2:
+                raise HTTPException(400, f"Link không hợp lệ: {e}")
+            info = {}                                   # mạng / Bilibili lỗi: vẫn tạo một job theo link
+        except Exception:  # noqa: BLE001  (engine chưa cài đúng: vẫn tạo một job như trước)
+            info = {}
+        eps = info.get("episodes") or []
+        if len(eps) <= 1:
+            return [self.create_job(data, actor, source)], info
+        try:
+            picks = parse(data.episodes, len(eps), int(info.get("current") or 1))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        cap = self.s.max_episodes
+        if len(picks) > cap:
+            raise HTTPException(400, f"Bộ này {len(eps)} tập — mỗi lần tối đa {cap} tập. Chọn khoảng, vd “1-{cap}”, "
+                                     f"rồi gửi tiếp “{cap + 1}-{min(len(eps), 2 * cap)}”")
+        series = data.series.strip() or str(info.get("title") or "").strip()
+        base = data.title.strip() or series or link[:60]
+        jobs = []
+        for n in picks:
+            ep = eps[n - 1]
+            jobs.append(self.create_job(JobIn(link=ep["url"], title=f"{base} - Tập {n}", labels=data.labels, note=data.note,
+                                              series=series, workflow_id=data.workflow_id), actor, source))
+        return jobs, info
+
+    def create_job_from_bot(self, link: str, note: str, telegram_id, name: str) -> tuple[list[dict], dict]:
+        from .episodes import split_note
         u = self.auth.by_telegram(telegram_id) if telegram_id else None
+        spec, note = split_note(note)
         labels = [x.strip() for x in note.split(",") if x.strip()][:5] if note else []
-        return self.create_job(JobIn(link=link, note=note, labels=labels), u["display_name"] if u else name, "telegram")
+        return self.create_jobs(JobIn(link=link, note=note, labels=labels, episodes=spec),
+                                u["display_name"] if u else name, "telegram")
 
     def list_jobs_brief(self) -> list[str]:
         rows = self.db.q("SELECT id, title, state FROM jobs WHERE state IN (%s) ORDER BY id DESC LIMIT 15"
@@ -418,7 +456,8 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
 
     @app.post("/api/jobs")
     def jobs_create(data: JobIn, user: dict = Depends(current_user)):
-        return job_view(api.create_job(data, user["display_name"]))
+        jobs, info = api.create_jobs(data, user["display_name"])
+        return {**job_view(jobs[0]), "batch": [j["id"] for j in jobs], "episodes_total": len(info.get("episodes") or []) or 1}
 
     @app.get("/api/jobs/{jid}")
     def jobs_get(jid: int, _: dict = Depends(current_user)):

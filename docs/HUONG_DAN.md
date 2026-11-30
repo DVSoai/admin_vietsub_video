@@ -9,7 +9,7 @@ Cài đặt lần đầu (`.env`, engine, Telegram): xem [README](../README.md#2
 
 | # | Bước | Ai làm | Ở đâu |
 |---|---|---|---|
-| 1 | Tạo job: dán link (ghi **Bộ phim** để các tập dùng chung mẫu) | Bạn | Trang **Job** → *Job mới từ link*, hoặc gửi link cho bot Telegram |
+| 1 | Tạo job: dán link (ghi **Bộ phim** để các tập dùng chung mẫu). Link nhiều tập → mỗi tập một job (ô **Tập**, hoặc Telegram `tập 1-10`; để trống = cả bộ) | Bạn | Trang **Job** → *Job mới từ link*, hoặc gửi link cho bot Telegram |
 | 2 | Tải video + phụ đề Trung có sẵn | Tool | — |
 | 3 | Dịch, kiểm tra, tự sửa tên sai, dịch bù câu lỗi | Tool | — |
 | 4 | **⏸ Duyệt phụ đề** | **Bạn** | Trang job / nút trên Telegram |

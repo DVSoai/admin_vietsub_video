@@ -96,6 +96,7 @@ cd web && npm install && npm run build && cd ..
 | `HOST`, `PORT` | `127.0.0.1`, `8787` | chỉ nghe trên máy này |
 | `COOKIE_SECURE` | `0` | đặt `1` khi chạy sau HTTPS |
 | `WORKERS` | `1` | số job chạy song song (máy một GPU thì để 1) |
+| `MAX_EPISODES` | `100` | một link nhiều tập tạo tối đa bấy nhiêu job một lần |
 | `TELEGRAM_BOT_TOKEN` | — | token bot từ @BotFather |
 | `TELEGRAM_CHAT_IDS` | — | ID **dạng số** của các chat được phép, cách nhau bằng dấu phẩy |
 | `WEBHOOK_SECRET` | — | khoá ký HMAC cho hook webhook |
@@ -106,6 +107,7 @@ cd web && npm install && npm run build && cd ..
 - Bấm **Job mới từ link** và điền:
   - **Link**: Bilibili / Douyin…
   - **Tên** và **Bộ phim**: các tập cùng bộ phim nằm chung một thư mục, nên dùng chung `thuat_ngu.json` (thuật ngữ) và `sua_ten.json` (tên sai → đúng).
+  - **Tập**: link có nhiều tập (video nhiều phần P1, P2… hoặc tuyển tập 合集) thì **mỗi tập thành một job**, chạy lần lượt. Để trống = cả bộ; `1-10`, `1,3,5` = chỉ các tập đó; `này` = chỉ tập trong link. Bộ phim để trống thì lấy tên tuyển tập.
   - **Nhãn** và **ghi chú**.
 - Job vào hàng chờ và chạy theo quy trình. Danh sách job hiện:
   - thanh tiến trình theo từng bước;
@@ -227,7 +229,7 @@ Chi tiết tham số, dữ liệu mỗi node ghi vào `vars`, và cách thêm lo
 4. Vào **Người dùng** và điền **Telegram ID** cho từng tài khoản được phép **bấm Duyệt** trên Telegram.
 5. Vào **Hook** và bật *Báo chờ duyệt*, *Báo job xong*.
 
-Cách dùng: gửi cho bot một tin có link (kèm ghi chú nếu muốn), bot tạo job. Khi job tới cổng duyệt, bot gửi tin có nút **✅ Duyệt / ✏ Yêu cầu sửa**. Lệnh `/jobs` liệt kê các job đang mở.
+Cách dùng: gửi cho bot một tin có link (kèm ghi chú nếu muốn), bot tạo job. Link nhiều tập thì mỗi tập một job; chỉ muốn vài tập thì viết kèm, vd `https://b23.tv/xxx tập 1-10 sư tôn` (phần còn lại là ghi chú). Khi job tới cổng duyệt, bot gửi tin có nút **✅ Duyệt / ✏ Yêu cầu sửa**. Lệnh `/jobs` liệt kê các job đang mở.
 
 Webhook gửi `POST` JSON `{"event", "job", "node", …}`. Nếu đặt `WEBHOOK_SECRET`, request kèm header `X-Vietsub-Signature: sha256=<HMAC của body>`.
 

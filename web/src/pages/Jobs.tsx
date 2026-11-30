@@ -1,6 +1,7 @@
 // Danh sách job (giống danh sách issue): lọc theo trạng thái, khung "chờ bạn duyệt", tạo job mới từ link.
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Lock, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -160,7 +161,7 @@ export function StepBar({ job }: { job: Job }) {
 function NewJobDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; onCreated: () => void }) {
   const nav = useNavigate();
   const wfs = usePoll(() => api.get<WorkflowBrief[]>("/api/workflows"), [open]);
-  const empty = { link: "", title: "", series: "", labels: "", note: "", workflow_id: "" };
+  const empty = { link: "", title: "", series: "", labels: "", note: "", workflow_id: "", episodes: "" };
   const [f, setF] = useState(empty);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -172,15 +173,19 @@ function NewJobDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpen
     setBusy(true);
     setErr("");
     try {
-      const j = await api.post<Job>("/api/jobs", {
-        link: f.link, title: f.title, series: f.series, note: f.note,
+      const j = await api.post<Job & { batch?: number[]; episodes_total?: number }>("/api/jobs", {
+        link: f.link, title: f.title, series: f.series, note: f.note, episodes: f.episodes,
         labels: f.labels.split(",").map((x) => x.trim()).filter(Boolean),
         workflow_id: f.workflow_id ? Number(f.workflow_id) : null,
       });
       setF(empty);
       onOpenChange(false);
       onCreated();
-      nav(`/jobs/${j.id}`);
+      if (j.batch && j.batch.length > 1) {
+        toast.success(`Đã tạo ${j.batch.length}/${j.episodes_total} tập: job #${j.batch[0]}–#${j.batch[j.batch.length - 1]}, chạy lần lượt`);
+      } else {
+        nav(`/jobs/${j.id}`);
+      }
     } catch (e2) {
       setErr((e2 as Error).message);
     } finally {
@@ -204,10 +209,13 @@ function NewJobDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpen
             <Field label="Tên job" hint="Để trống = theo link">
               <Input value={f.title} onChange={set("title")} placeholder="Quý Bạch tu tiên — tập 1130" />
             </Field>
-            <Field label="Bộ phim (thư mục chung)" hint="Các tập cùng bộ dùng chung thuat_ngu.json, sua_ten.json">
+            <Field label="Bộ phim (thư mục chung)" hint="Để trống với link nhiều tập = lấy tên tuyển tập. Các tập cùng bộ dùng chung thuật ngữ, mẫu che / logo">
               <Input value={f.series} onChange={set("series")} placeholder="Quy Bach tu tien" />
             </Field>
           </div>
+          <Field label="Tập (link có nhiều tập)" hint="Để trống = tải cả bộ, mỗi tập một job · vd 1-10 · 1,3,5 · “này” = chỉ tập trong link">
+            <Input value={f.episodes} onChange={set("episodes")} placeholder="tất cả" />
+          </Field>
           <Field label="Nhãn (cách nhau dấu phẩy)">
             <Input value={f.labels} onChange={set("labels")} placeholder="tu tiên, hài" />
           </Field>

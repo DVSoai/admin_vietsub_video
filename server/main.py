@@ -126,6 +126,14 @@ class PromptSeriesIn(BaseModel):
     fixes: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class ChatIn(BaseModel):
+    message: str
+
+
+class ChatApplyIn(BaseModel):
+    id: int
+
+
 class CutIn(BaseModel):
     remove: str                     # "10:25-hết" / "0-0:05, 10:25-hết"
 
@@ -716,6 +724,174 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
                 msg = f"đã cắt, chạy lại từ bước “{start.get('name') or start['type']}”"
         api.db.event(jid, "system", user["display_name"], msg)
         return {**job_view(api.db.job(jid)), "cut_message": msg}
+
+    # ------------------------------------------------------------ ô chat của job: nói yêu cầu, AI đề xuất, bấm Làm
+    def rerun_from(jid: int, types: tuple[str, ...]) -> str:
+        """Job đã xong / lỗi / dừng: xếp hàng chạy lại từ node đầu tiên thuộc `types`. Trả tên bước ("" = không chạy lại)."""
+        job = api.db.job(jid)
+        if job["state"] not in ("done", "failed", "stopped", "cancelled"):
+            return ""
+        wf = api.db.one("SELECT * FROM workflows WHERE id=?", (job["workflow_id"],))
+        nodes = (wf or {}).get("graph", {}).get("nodes") or []
+        start = next((n for t in types for n in nodes if n.get("type") == t), None)
+        if not start:
+            return ""
+        api.db.update_job(jid, state="queued", error="", cursor=[{"node": start["id"]}], progress=0)
+        api.runner.wake()
+        return start.get("name") or start["type"]
+
+    def gate_rejects_to_translate(job: dict) -> bool:
+        """Cổng đang chờ có nhánh “rejected” quay về node Dịch (cổng duyệt phụ đề)."""
+        if job["state"] != "waiting" or not job["cursor"]:
+            return False
+        wf = api.db.one("SELECT * FROM workflows WHERE id=?", (job["workflow_id"],))
+        g = (wf or {}).get("graph") or {}
+        types = {n["id"]: n.get("type") for n in g.get("nodes") or []}
+        head = job["cursor"][0].get("node")
+        return any(e.get("from") == head and e.get("port") == "rejected" and types.get(e.get("to")) == "engine.translate"
+                   for e in g.get("edges") or [])
+
+    @app.post("/api/jobs/{jid}/chat")
+    def jobs_chat(jid: int, data: ChatIn, user: dict = Depends(current_user)):
+        from . import chat as chat_mod
+        job = get_job(jid)
+        msg = data.message.strip()
+        if not msg:
+            raise HTTPException(400, "Tin nhắn trống")
+        history = api.db.q("SELECT kind, text FROM events WHERE job_id=? AND kind IN ('chat_user','chat_ai') ORDER BY id",
+                           (jid,))
+        api.db.event(jid, "chat_user", user["display_name"], msg[:2000])
+        work = s.data_dir / "chat"
+        work.mkdir(parents=True, exist_ok=True)
+        sf, uf = work / f"job{jid}_system.txt", work / f"job{jid}_user.txt"
+        sf.write_text(chat_mod.system_prompt(), encoding="utf-8")
+        uf.write_text(chat_mod.context(job, api.logos.list(), history) + "\n\nYÊU CẦU MỚI CỦA NGƯỜI DÙNG:\n" + msg,
+                      encoding="utf-8")
+        try:
+            r = api.engine.run("ask", ["--system-file", str(sf), "--user-file", str(uf)], timeout=300)
+        except EngineError as e:
+            api.db.event(jid, "chat_ai", "AI", f"Không hỏi được AI: {e}")
+            raise HTTPException(400 if e.code in (2, 3) else 502, f"Không hỏi được AI: {e}")
+        plan = chat_mod.parse(r.get("text") or "")
+        plan["steps"] = [chat_mod.describe(a) for a in plan["actions"]]
+        plan["id"] = int(time.time() * 1000)
+        api.db.set_var(jid, chat_pending=plan if plan["actions"] else None)
+        text = plan["reply"] or ("Đề xuất: " + "; ".join(plan["steps"]) if plan["steps"] else "(AI không trả lời)")
+        api.db.event(jid, "chat_ai", "AI", text)
+        return {**plan, "provider": r.get("provider", "")}
+
+    @app.post("/api/jobs/{jid}/chat/apply")
+    def jobs_chat_apply(jid: int, data: ChatApplyIn, user: dict = Depends(current_user)):
+        from . import chat as chat_mod
+        from .prompts import read_series, write_series
+        job = get_job(jid)
+        plan = job["vars"].get("chat_pending") or {}
+        if not plan or plan.get("id") != data.id:
+            raise HTTPException(409, "Đề xuất này đã làm hoặc đã cũ — nhắn lại yêu cầu")
+        api.db.set_var(jid, chat_pending=None)
+        done, failed = [], []
+        need_preview = need_pack = False
+        for a in plan["actions"]:
+            job = api.db.job(jid)
+            v = job["vars"]
+            t = a["type"]
+            try:
+                if t in ("cut", "logo", "cover", "edit_line", "fix_name", "approve", "retry") and job["state"] in ("running", "queued"):
+                    raise HTTPException(409, "job đang chạy — bấm Dừng hoặc đợi tới cổng duyệt")
+                if t == "cut":
+                    jobs_cut(jid, CutIn(remove=a["remove"]), user)
+                elif t in ("logo", "cover"):
+                    ov = dict(v.get("render_overrides") or {})
+                    if t == "logo":
+                        lg = dict(ov.get("logo") or {"path": "", "pos": "tr", "size": 12, "opacity": 90})
+                        if "logo" in a:
+                            if a["logo"].lower() == "none":
+                                lg["path"] = ""
+                            else:
+                                f = api.logos.file(a["logo"]) or next(
+                                    (api.logos.file(l["name"]) for l in api.logos.list() if a["logo"].lower() in l["name"].lower()), None)
+                                if not f:
+                                    raise HTTPException(400, f"không có logo “{a['logo']}” — tải lên ở trang Logo kênh")
+                                lg["path"] = str(f.resolve())
+                        elif not lg.get("path") and api.logos.default():
+                            lg["path"] = api.logos.default()["path"]
+                        for k in ("pos", "size", "opacity"):
+                            if k in a:
+                                lg[k] = a[k]
+                        ov["logo"] = lg
+                    else:
+                        cv = {"mode": "blur", "y_pct": 82, "h_pct": 12, "x_pct": 5, "blur": 30, **(ov.get("cover") or {})}
+                        cv.update({k: a[k] for k in ("mode", "y_pct", "h_pct") if k in a})
+                        ov["cover"] = cv
+                    jobs_overrides(jid, OverridesIn(overrides=ov, save_preset=bool(job["series"])), user)
+                    need_preview = True
+                elif t == "edit_line":
+                    cues = chat_mod._cues(v.get("vi") or "")
+                    if not 1 <= a["n"] <= len(cues):
+                        raise HTTPException(400, f"không có câu số {a['n']}")
+                    cues[a["n"] - 1]["text"] = a["text"]
+                    chat_mod.write_cues(v["vi"], cues)
+                    need_preview = need_pack = True
+                elif t == "fix_name":
+                    n = 0
+                    if v.get("vi"):
+                        cues = chat_mod._cues(v["vi"])
+                        for c in cues:
+                            n += c["text"].count(a["wrong"])
+                            c["text"] = c["text"].replace(a["wrong"], a["right"])
+                        chat_mod.write_cues(v["vi"], cues)
+                    if job["series"]:
+                        sd = read_series(s.media_dir, job["series"])
+                        fixes = [f for f in sd["fixes"] if f["wrong"] != a["wrong"]] + [{"wrong": a["wrong"], "right": a["right"]}]
+                        write_series(s.media_dir, job["series"], sd["prompt"], sd["glossary"], fixes)
+                    a["result"] = f"sửa {n} chỗ"
+                    need_preview = need_pack = n > 0 or need_pack
+                elif t in ("glossary", "series_prompt"):
+                    if not job["series"]:
+                        raise HTTPException(400, "job chưa có tên bộ phim")
+                    sd = read_series(s.media_dir, job["series"])
+                    if t == "glossary":
+                        gl = [g for g in sd["glossary"] if g["src"] != a["src"]] + [{"src": a["src"], "vi": a["vi"]}]
+                        write_series(s.media_dir, job["series"], sd["prompt"], gl, sd["fixes"])
+                    else:
+                        write_series(s.media_dir, job["series"], (sd["prompt"].rstrip() + "\n" + a["text"]).strip(),
+                                     sd["glossary"], sd["fixes"])
+                elif t == "retranslate":
+                    if gate_rejects_to_translate(job):
+                        api.decide(jid, False, a.get("note") or "", user)
+                    else:
+                        if job["state"] in ("running", "queued", "waiting"):
+                            raise HTTPException(409, "chỉ dịch lại được khi job chờ ở cổng duyệt phụ đề, hoặc đã xong / lỗi / dừng")
+                        api.db.set_var(jid, revise_note=a.get("note") or "")
+                        if not rerun_from(jid, ("engine.translate",)):
+                            raise HTTPException(409, "quy trình không có bước Dịch")
+                elif t == "approve":
+                    api.decide(jid, True, "duyệt qua ô chat", user)
+                elif t == "retry":
+                    jobs_retry(jid, user)
+                done.append(chat_mod.describe(a) + (f" ({a['result']})" if a.get("result") else ""))
+            except HTTPException as e:
+                failed.append(f"{chat_mod.describe(a)}: {e.detail}")
+        job = api.db.job(jid)
+        if need_preview and job["state"] == "waiting" and job["vars"].get("preview"):
+            try:
+                jobs_preview_make(jid, user)
+            except HTTPException as e:
+                failed.append(f"Tạo lại ảnh xem thử: {e.detail}")
+        elif (need_pack or need_preview) and job["state"] in ("done", "failed", "stopped", "cancelled"):
+            types = ("engine.preview", "engine.capcut_pack", "engine.render") if need_preview else ("engine.capcut_pack", "engine.render")
+            step = rerun_from(jid, types)
+            if step:
+                done.append(f"Chạy lại từ bước “{step}”")
+        text = ("Đã làm: " + "; ".join(done) if done else "") + (" · Không làm được: " + "; ".join(failed) if failed else "")
+        api.db.event(jid, "chat_done", user["display_name"], text or "Không có gì để làm")
+        return {**job_view(api.db.job(jid)), "done": done, "failed": failed}
+
+    @app.post("/api/jobs/{jid}/chat/dismiss")
+    def jobs_chat_dismiss(jid: int, user: dict = Depends(current_user)):
+        get_job(jid)
+        api.db.set_var(jid, chat_pending=None)
+        return {"ok": True}
 
     # ------------------------------------------------------------ mẫu xuất theo bộ phim
     @app.get("/api/series-presets")

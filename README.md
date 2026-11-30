@@ -133,6 +133,9 @@ Mỗi hook có dạng **khi sự kiện → làm việc**. Ví dụ `gate.waitin
 - Có thể lọc theo nhãn job hoặc theo loại node.
 - Có công tắc bật/tắt, nút **Gửi thử**, và bảng **lần gửi gần đây**.
 
+### Nhắn AI sửa job
+- Trang job có ô chat: gõ yêu cầu bằng lời (cắt đoạn, đổi logo, che phụ đề gốc, sửa câu, sửa tên, dịch lại…). `server/chat.py` gửi ngữ cảnh job qua `app.cli ask`, AI trả danh sách việc có cấu trúc; chỉ thực hiện khi người dùng bấm **Làm**.
+
 ### Prompt dịch
 - Trang **Prompt dịch**: prompt chung (có mẫu tu tiên / huyền huyễn) + theo bộ phim: prompt riêng, bảng thuật ngữ (`thuat_ngu.json`), bảng tên sai (`sua_ten.json`) trong thư mục bộ phim. Node **Dịch** ghép prompt chung + bộ phim + ghi chú *Yêu cầu sửa* rồi gọi `translate --prompt <file>`.
 

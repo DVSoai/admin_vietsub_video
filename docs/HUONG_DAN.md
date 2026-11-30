@@ -85,6 +85,18 @@ Video có đoạn giới thiệu phim khác ở cuối (hoặc quảng cáo ở 
 - Job đang chạy thì bấm **Dừng** trước. Chạy lại từ đầu vẫn dùng bản đã cắt.
 - Bình luận trên job chỉ là ghi chú, không tự sửa gì.
 
+## 4c. Nhắn AI sửa job
+
+Trang job có ô **Nhắn AI sửa job này**: gõ yêu cầu bằng lời, Enter để gửi. Ví dụ:
+- “Bỏ đoạn từ 10:25 tới hết, đó là giới thiệu phim khác”
+- “Logo sang góc trên trái, nhỏ hơn chút” · “Dải che phụ đề gốc cao hơn một chút”
+- “Câu 15 dịch lại cho tự nhiên hơn” · “Kỷ Bạch phải là Quý Bạch” (sửa cả tập và nhớ cho cả bộ phim)
+- “Dịch lại cả tập, xưng hô huynh muội” · “Nhớ 季白 dịch là Quý Bạch cho cả bộ”
+
+AI đọc phụ đề (gốc + dịch), cài đặt che / logo của job rồi **đề xuất** danh sách việc. Bấm **Làm** mới thực hiện, **Bỏ qua** nếu AI hiểu sai.
+Đang chờ duyệt thì ảnh xem thử tạo lại ngay; job đã xong thì tự chạy lại bước cần thiết (xem thử / gói CapCut).
+Cần key ở trang **Key AI**. AI không tự duyệt trừ khi bạn nói rõ “duyệt đi”.
+
 ## 5. Chỉnh quy trình (giọng đọc, tốc độ, bỏ bước)
 
 ![Quy trình Vietsub → Gói CapCut](anh/d05-quy-trinh-goi-capcut.png)

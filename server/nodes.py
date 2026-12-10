@@ -397,7 +397,7 @@ def run_dub(ctx) -> Result:
     out = str(_work_dir(ctx) / "giong-viet.m4a")
     p = ctx.params
     args = [video, sub, "--out", out, "--voice", p.get("voice") or "vi-VN-HoaiMyNeural",
-            "--rate", str(p.get("rate", 12)), "--original-volume", str(p.get("original_volume", 15))]
+            "--rate", str(p.get("rate", 12)), "--original-volume", str(p.get("original_volume", 0))]
     result = ctx.engine_run("dub", args)
     return Result(output=result, vars={"dub_audio": result["audio"]})
 
@@ -406,8 +406,8 @@ register(NodeType("engine.dub", "Giọng Việt online", "engine", run_dub, para
     Param("enabled", "Bật giọng Việt online", "bool", True),
     Param("voice", "Giọng", "select", "vi-VN-HoaiMyNeural", ["vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural"]),
     Param("rate", "Điều chỉnh tốc độ đọc (%)", "number", 12),
-    Param("original_volume", "Âm lượng tiếng gốc (%)", "number", 15),
-], help="Đọc phụ đề tiếng Việt bằng Edge TTS rồi trộn tiếng gốc"))
+    Param("original_volume", "Âm lượng tiếng gốc (%)", "number", 0),
+], help="Đọc phụ đề tiếng Việt bằng Edge TTS và trộn tiếng gốc nếu âm lượng gốc lớn hơn 0"))
 
 
 def social_clip_args(job, output: Path, length, start=None) -> list[str]:

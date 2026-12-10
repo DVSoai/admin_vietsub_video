@@ -96,6 +96,24 @@ def seed(db: Database, telegram_ready: bool):
     _seed_v4(db)
     _seed_v5(db)
     _seed_v6(db)
+    _seed_v7(db)
+
+
+def _seed_v7(db: Database):
+    if db.meta_get("seeded_v7") == "1":
+        return
+    import json
+
+    for workflow in db.q("SELECT id, graph FROM workflows WHERE name=?", ("Vietsub → MP4 có giọng Việt",)):
+        graph = workflow["graph"]
+        if isinstance(graph, str):
+            graph = json.loads(graph)
+        for node in graph["nodes"]:
+            if node["id"] == "dub" and node["type"] == "engine.dub" and node["params"].get("original_volume") == 15:
+                node["params"]["original_volume"] = 0
+                db.update("workflows", workflow["id"], graph=graph, updated_at=time.time())
+                break
+    db.meta_set("seeded_v7", "1")
 
 
 def _seed_v6(db: Database):
@@ -132,11 +150,11 @@ def _seed_v5(db: Database):
             node["x"] += 160
     graph["nodes"].append({"id": "dub", "type": "engine.dub", "name": "Giọng Việt online",
                            "x": 1480, "y": 300, "params": {"voice": "vi-VN-HoaiMyNeural", "rate": 12,
-                                                          "original_volume": 15}})
+                                                          "original_volume": 0}})
     graph["edges"].append({"from": "dub", "port": "main", "to": "render"})
     now = time.time()
     db.insert("workflows", name="Vietsub → MP4 có giọng Việt",
-              description="Dịch và duyệt phụ đề, tạo giọng Việt online, giảm tiếng gốc rồi xuất MP4.",
+              description="Dịch và duyệt phụ đề, tạo giọng Việt online, bỏ tiếng gốc rồi xuất MP4.",
               graph=json.dumps(graph, ensure_ascii=False), active=1, created_at=now, updated_at=now)
     db.meta_set("seeded_v5", "1")
 

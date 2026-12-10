@@ -329,8 +329,8 @@ def run_detect_logo(ctx) -> Result:
                          for g in r.get("regions") or []]
         detect = {"found": len(ov["regions"]), "note": r.get("note", "")}
     if "cover" not in ov and (p.get("cover_mode") or "none") != "none":
-        ov["cover"] = {"mode": p.get("cover_mode"), "y_pct": float(p.get("cover_y") or 82), "h_pct": float(p.get("cover_h") or 12),
-                       "x_pct": 5, "blur": 30}
+        ov["cover"] = {"mode": p.get("cover_mode"), "y_pct": float(p.get("cover_y", 85)), "h_pct": float(p.get("cover_h", 6)),
+                       "x_pct": float(p.get("cover_x", 15)), "blur": 20}
     if "logo" not in ov and (p.get("logo_path") or "").strip():
         ov["logo"] = {"path": p["logo_path"].strip(), "pos": p.get("logo_pos") or "tr",
                       "size": int(float(p.get("logo_size") or 12)), "opacity": 90}
@@ -353,8 +353,9 @@ register(NodeType("engine.detect_logo", "Dò logo", "engine", run_detect_logo, r
     Param("region_mode", "Xử lý logo cũ", "select", "blur", ["blur", "erase", "box"],
           help="blur = làm mờ · erase = xoá bằng nội suy nền · box = phủ hộp màu"),
     Param("cover_mode", "Che phụ đề gốc", "select", "blur", ["blur", "erase", "box", "none"]),
-    Param("cover_y", "Dải phụ đề gốc bắt đầu ở (% chiều cao)", "number", 82),
-    Param("cover_h", "Độ cao dải phụ đề gốc (%)", "number", 12),
+    Param("cover_y", "Dải phụ đề gốc bắt đầu ở (% chiều cao)", "number", 85),
+    Param("cover_h", "Độ cao dải phụ đề gốc (%)", "number", 6),
+    Param("cover_x", "Lề mỗi bên của dải che (%)", "number", 15),
     Param("use_default_logo", "Chèn logo kênh mặc định (trang Logo kênh)", "bool", True,
           help="Mẫu của bộ phim hoặc ô đường dẫn bên dưới được ưu tiên hơn"),
     Param("logo_path", "Logo riêng cho quy trình này (đường dẫn file .png)", "text", "", help="Để trống = dùng logo kênh mặc định"),

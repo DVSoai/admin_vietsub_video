@@ -20,7 +20,7 @@ def vietsub_basic() -> dict:
         n("gate1", "gate.approve", "Duyệt phụ đề", 840, 300, title="Duyệt phụ đề",
           message="Job #{job.id} {job.title}: {vars.cues} câu, {vars.report.errors} lỗi, {vars.report.warnings} cảnh báo, "
                   "đã tự sửa {vars.report.names_fixed} tên."),
-        n("logo", "engine.detect_logo", "Dò logo", 1000, 300, cover_mode="blur", cover_y=82, cover_h=12),
+        n("logo", "engine.detect_logo", "Dò logo", 1000, 300, cover_mode="blur", cover_y=85, cover_h=6, cover_x=15),
         n("prev", "engine.preview", "Xem thử khung hình", 1160, 300),
         n("gate2", "gate.approve", "Duyệt khung hình", 1320, 300, title="Duyệt khung hình", attach_preview=True,
           message="Job #{job.id} {job.title}: kiểm tra ảnh xem thử — khung đỏ là logo sẽ làm mờ, khung cam là dải che "
@@ -97,6 +97,29 @@ def seed(db: Database, telegram_ready: bool):
     _seed_v5(db)
     _seed_v6(db)
     _seed_v7(db)
+    _seed_v8(db)
+
+
+def _seed_v8(db: Database):
+    """Thu gọn dải che mặc định cũ trong các workflow đã lưu."""
+    if db.meta_get("seeded_v8") == "1":
+        return
+    import json
+
+    for workflow in db.q("SELECT id, graph FROM workflows"):
+        graph = workflow["graph"]
+        if isinstance(graph, str):
+            graph = json.loads(graph)
+        changed = False
+        for node in graph["nodes"]:
+            params = node.get("params", {})
+            if (node["type"] == "engine.detect_logo" and params.get("cover_mode") == "blur"
+                    and params.get("cover_y") == 82 and params.get("cover_h") == 12 and "cover_x" not in params):
+                params.update(cover_y=85, cover_h=6, cover_x=15)
+                changed = True
+        if changed:
+            db.update("workflows", workflow["id"], graph=graph, updated_at=time.time())
+    db.meta_set("seeded_v8", "1")
 
 
 def _seed_v7(db: Database):

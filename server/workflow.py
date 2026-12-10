@@ -211,8 +211,10 @@ class Executor:
                 self.db.update("node_runs", run_id, status="waiting", output=res.output)
                 self.db.event(job["id"], "system", "hệ thống", f"Dừng ở {name}, chờ duyệt")
                 return ("wait", run_id)
-            self.db.update("node_runs", run_id, status="done", port=res.port, output=res.output, finished_at=time.time())
-            if t.group == "engine":
+            skipped = res.output.get("skipped")
+            self.db.update("node_runs", run_id, status="skipped" if skipped else "done",
+                           port=res.port, output=res.output, finished_at=time.time())
+            if t.group == "engine" and not skipped:
                 self.notifier.emit("step.finished", self.db.job(job["id"]), {"node": node})
             return ("done", res)
 

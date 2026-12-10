@@ -19,7 +19,7 @@ export interface Region {
   x_pct: number; y_pct: number; w_pct: number; h_pct: number;
   mode: "blur" | "erase" | "box"; blur?: number; start?: number; end?: number; enabled?: boolean;
 }
-export interface LogoCfg { path: string; pos: "tl" | "tr" | "bl" | "br"; size: number; opacity?: number }
+export interface LogoCfg { path: string; pos: "tl" | "tr" | "bl" | "br" | "cover"; size: number; opacity?: number }
 export interface Overrides { cover?: Cover; regions?: Region[]; logo?: LogoCfg; style?: Record<string, unknown> }
 export interface PreviewFrame { at: number; raw: string; before: string; after: string }
 export interface PreviewResult {
@@ -60,6 +60,7 @@ export interface Job {
     cut?: { from: string; video: string; spec: string; removed?: number[][]; duration?: number; new_duration?: number; history?: string[] };
     logo_detect?: { from_preset?: boolean; found?: number; note?: string; series?: string };
     suggest?: Suggest; suggest_rev?: number; suggest_title?: string;
+    social_clip?: { path: string; start: number; end: number; choices?: { start: number; end: number; reason: string }[] };
   };
   cursor: { node: string; decision?: unknown }[];
   progress: number;

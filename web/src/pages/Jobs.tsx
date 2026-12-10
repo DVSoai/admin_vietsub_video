@@ -40,7 +40,7 @@ export default function JobsPage() {
           <Input type="search" aria-label="Tìm job" className="h-9 bg-background pl-8" placeholder="Tìm theo tên, link, bộ phim, #số…"
             value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <Button size="lg" className="h-9" onClick={() => setCreating(true)}><Plus /> Job mới từ link</Button>
+        <Button size="lg" className="h-9" onClick={() => setCreating(true)}><Plus /> Job mới</Button>
       </PageHeader>
       <ErrorAlert msg={error} />
 
@@ -122,7 +122,7 @@ export default function JobsPage() {
             {!jobs.length && (
               <TableRow>
                 <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
-                  {tab === "open" ? "Chưa có job nào. Bấm “Job mới từ link” hoặc gửi link cho bot Telegram." : "Không có job nào."}
+                  {tab === "open" ? "Chưa có job nào. Bấm “Job mới” hoặc gửi link cho bot Telegram." : "Không có job nào."}
                 </TableCell>
               </TableRow>
             )}
@@ -161,12 +161,14 @@ export function StepBar({ job }: { job: Job }) {
 function NewJobDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; onCreated: () => void }) {
   const nav = useNavigate();
   const wfs = usePoll(() => api.get<WorkflowBrief[]>("/api/workflows"), [open]);
-  const empty = { link: "", title: "", series: "", labels: "", note: "", workflow_id: "", episodes: "" };
+  const empty = { source: "link", local_video: "", link: "", title: "", series: "", labels: "", note: "", workflow_id: "", episodes: "" };
   const [f, setF] = useState(empty);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const active = (wfs.data || []).filter((w) => w.active);
+  const local = f.source === "local";
+  const videos = usePoll(() => open && local ? api.get<string[]>("/api/jobs/local-videos") : Promise.resolve([]), [open, local]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -174,7 +176,8 @@ function NewJobDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpen
     setErr("");
     try {
       const j = await api.post<Job & { batch?: number[]; episodes_total?: number }>("/api/jobs", {
-        link: f.link, title: f.title, series: f.series, note: f.note, episodes: f.episodes,
+        link: local ? "" : f.link, local_video: local ? f.local_video : "",
+        title: f.title, series: f.series, note: f.note, episodes: local ? "" : f.episodes,
         labels: f.labels.split(",").map((x) => x.trim()).filter(Boolean),
         workflow_id: f.workflow_id ? Number(f.workflow_id) : null,
       });
@@ -197,25 +200,41 @@ function NewJobDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpen
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Job mới từ link</DialogTitle>
+          <DialogTitle>Job mới</DialogTitle>
           <DialogDescription>Job vào hàng chờ ngay và chạy theo quy trình đã chọn.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
           <ErrorAlert msg={err} />
-          <Field label="Link video (Bilibili, Douyin…)">
-            <Input autoFocus required value={f.link} onChange={set("link")} placeholder="https://www.bilibili.com/video/BV…" />
+          <Field label="Nguồn video">
+            <NativeSelect className="w-full" value={f.source} onChange={set("source")}>
+              <NativeSelectOption value="link">Link video</NativeSelectOption>
+              <NativeSelectOption value="local">Video đã tải</NativeSelectOption>
+            </NativeSelect>
           </Field>
+          {local ? (
+            <Field label="Video đã tải">
+              <ErrorAlert msg={videos.error} />
+              <NativeSelect required className="w-full" value={f.local_video} onChange={set("local_video")}>
+                <NativeSelectOption value="">{videos.data?.length ? "Chọn video" : "Chưa thấy video trong thư mục lưu"}</NativeSelectOption>
+                {videos.data?.map((name) => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
+              </NativeSelect>
+            </Field>
+          ) : (
+            <Field label="Link video (Bilibili, Douyin…)">
+              <Input required value={f.link} onChange={set("link")} placeholder="https://www.bilibili.com/video/BV…" />
+            </Field>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Tên job" hint="Để trống = theo link">
+            <Field label="Tên job" hint={local ? "Để trống = theo tên file" : "Để trống = theo link"}>
               <Input value={f.title} onChange={set("title")} placeholder="Quý Bạch tu tiên — tập 1130" />
             </Field>
             <Field label="Bộ phim (thư mục chung)" hint="Để trống với link nhiều tập = lấy tên tuyển tập. Các tập cùng bộ dùng chung thuật ngữ, mẫu che / logo">
               <Input value={f.series} onChange={set("series")} placeholder="Quy Bach tu tien" />
             </Field>
           </div>
-          <Field label="Tập (link có nhiều tập)" hint="Để trống = tải cả bộ, mỗi tập một job · vd 1-10 · 1,3,5 · “này” = chỉ tập trong link">
+          {!local && <Field label="Tập (link có nhiều tập)" hint="Để trống = tải cả bộ, mỗi tập một job · vd 1-10 · 1,3,5 · “này” = chỉ tập trong link">
             <Input value={f.episodes} onChange={set("episodes")} placeholder="tất cả" />
-          </Field>
+          </Field>}
           <Field label="Nhãn (cách nhau dấu phẩy)">
             <Input value={f.labels} onChange={set("labels")} placeholder="tu tiên, hài" />
           </Field>

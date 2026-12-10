@@ -15,7 +15,7 @@ import { api, logoUrl, type Cover, type JobFull, type LogoCfg, type LogoList, ty
 
 const DEFAULT_COVER: Cover = { mode: "blur", y_pct: 82, h_pct: 12, x_pct: 5, blur: 30 };
 const MODE_TEXT: Record<string, string> = { blur: "Làm mờ", erase: "Xoá (nội suy nền)", box: "Phủ hộp màu", none: "Không che" };
-const POS_TEXT: Record<string, string> = { tr: "Trên phải", tl: "Trên trái", br: "Dưới phải", bl: "Dưới trái" };
+const POS_TEXT: Record<string, string> = { tr: "Trên phải", tl: "Trên trái", br: "Dưới phải", bl: "Dưới trái", cover: "Giữa dải che phụ đề" };
 
 function imgUrl(job: JobFull, i: number, kind: string) {
   return `/api/jobs/${job.id}/preview/${i}/${kind}?v=${job.vars.preview_rev ?? 0}`;
@@ -191,8 +191,10 @@ function RegionEditor({ job, onClose, onSaved }: { job: JobFull; onClose: () => 
           {logo.path && (
             <img aria-hidden="true" src={logoUrl(logo.path)} alt=""
               className={cn("pointer-events-none absolute object-contain outline-2 outline-dashed outline-emerald-400",
-                logo.pos[0] === "t" ? "top-[3%]" : "bottom-[3%]", logo.pos[1] === "l" ? "left-[2%]" : "right-[2%]")}
-              style={{ width: `${logo.size}%`, opacity: (logo.opacity ?? 90) / 100 }} />
+                logo.pos === "cover" ? "left-1/2 -translate-x-1/2 -translate-y-1/2" :
+                  [logo.pos[0] === "t" ? "top-[3%]" : "bottom-[3%]", logo.pos[1] === "l" ? "left-[2%]" : "right-[2%]"])}
+              style={{ width: `${logo.size}%`, opacity: (logo.opacity ?? 90) / 100,
+                top: logo.pos === "cover" ? `${Math.min(100, cover.y_pct + cover.h_pct / 2)}%` : undefined }} />
           )}
         </div>
 
@@ -229,7 +231,7 @@ function RegionEditor({ job, onClose, onSaved }: { job: JobFull; onClose: () => 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Vị trí logo">
                 <NativeSelect className="w-full" value={logo.pos} onChange={(e) => setLogo({ ...logo, pos: e.target.value as LogoCfg["pos"] })}>
-                  {(["tr", "tl", "br", "bl"] as const).map((p) => <NativeSelectOption key={p} value={p}>{POS_TEXT[p]}</NativeSelectOption>)}
+                  {(["tr", "tl", "br", "bl", "cover"] as const).map((p) => <NativeSelectOption key={p} value={p}>{POS_TEXT[p]}</NativeSelectOption>)}
                 </NativeSelect>
               </Field>
               <Field label="Cỡ logo (% ngang)">

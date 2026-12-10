@@ -94,6 +94,51 @@ def seed(db: Database, telegram_ready: bool):
     _seed_v2(db)
     _seed_v3(db)
     _seed_v4(db)
+    _seed_v5(db)
+    _seed_v6(db)
+
+
+def _seed_v6(db: Database):
+    if db.meta_get("seeded_v6") == "1":
+        return
+    import json
+
+    for workflow in db.q("SELECT id, graph FROM workflows WHERE name=?", ("Vietsub → MP4 có giọng Việt",)):
+        graph = workflow["graph"]
+        if isinstance(graph, str):
+            graph = json.loads(graph)
+        render = next((n for n in graph["nodes"] if n["id"] == "render" and n["type"] == "engine.render"), None)
+        if not render or any(n["id"] == "social-clip" for n in graph["nodes"]):
+            continue
+        if any(edge["from"] == "render" for edge in graph["edges"]):
+            continue
+        graph["nodes"].append({"id": "social-clip", "type": "engine.social_clip", "name": "Tạo clip TikTok",
+                               "x": render["x"] + 160, "y": render["y"], "params": {"enabled": False, "length": 600}})
+        graph["edges"].append({"from": "render", "port": "main", "to": "social-clip"})
+        db.update("workflows", workflow["id"], graph=graph, updated_at=time.time())
+    db.meta_set("seeded_v6", "1")
+
+
+def _seed_v5(db: Database):
+    if db.meta_get("seeded_v5") == "1":
+        return
+    import json
+    graph = vietsub_basic()
+    for edge in graph["edges"]:
+        if edge["to"] == "render":
+            edge["to"] = "dub"
+    for node in graph["nodes"]:
+        if node["id"] == "render":
+            node["x"] += 160
+    graph["nodes"].append({"id": "dub", "type": "engine.dub", "name": "Giọng Việt online",
+                           "x": 1480, "y": 300, "params": {"voice": "vi-VN-HoaiMyNeural", "rate": 12,
+                                                          "original_volume": 15}})
+    graph["edges"].append({"from": "dub", "port": "main", "to": "render"})
+    now = time.time()
+    db.insert("workflows", name="Vietsub → MP4 có giọng Việt",
+              description="Dịch và duyệt phụ đề, tạo giọng Việt online, giảm tiếng gốc rồi xuất MP4.",
+              graph=json.dumps(graph, ensure_ascii=False), active=1, created_at=now, updated_at=now)
+    db.meta_set("seeded_v5", "1")
 
 
 def _seed_v4(db: Database):

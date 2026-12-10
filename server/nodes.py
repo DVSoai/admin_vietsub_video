@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
+from urllib.parse import parse_qs, urlsplit
 
 MAIN = "main"
 
@@ -137,29 +138,74 @@ register(NodeType("trigger.error", "Error Trigger", "trigger", run_trigger, inpu
 
 
 # ====================================================================== engine
-def _film_dir(ctx) -> str:
-    j = ctx.job
+def _film_dir(j, settings) -> str:
     name = re.sub(r'[<>:"/\\|?*]+', "_", j["series"].strip()) if j["series"].strip() else f"job-{j['id']}"
-    return str(Path(ctx.settings.media_dir) / name)
+    return str(Path(settings.media_dir) / name)
+
+
+def _existing_bilibili_video(link: str, folders: tuple[Path, ...], audio_only: bool) -> Path | None:
+    url = urlsplit(link)
+    if url.hostname not in ("bilibili.com", "www.bilibili.com", "m.bilibili.com"):
+        return None
+    match = re.fullmatch(r"/video/(BV[0-9A-Za-z]{10})/?", url.path)
+    if not match:
+        return None
+    parts = parse_qs(url.query, keep_blank_values=True).get("p", ["1"])
+    if len(parts) != 1 or not re.fullmatch(r"[1-9][0-9]*", parts[0]):
+        return None
+    video_id, part = match[1], parts[0]
+    suffixes = {f"[{video_id}_p{part}]"}
+    if part == "1":
+        suffixes.add(f"[{video_id}]")
+    extension = ".m4a" if audio_only else ".mp4"
+    for folder in dict.fromkeys(folders):
+        matches = [file for file in folder.glob(f"*{extension}")
+                   if any(file.stem.endswith(suffix) for suffix in suffixes)
+                   and file.is_file() and file.stat().st_size > 0]
+        if matches:
+            return matches[0] if len(matches) == 1 else None
+    return None
+
+
+def local_video_path(root: Path, name: str) -> Path:
+    base = root.resolve()
+    video = (base / name).resolve()
+    if (not video.is_relative_to(base) or video.suffix.lower() not in {".mp4", ".mkv", ".webm", ".mov"}
+            or not video.is_file() or video.stat().st_size == 0):
+        raise ValueError("Video đã tải phải là file hợp lệ trong thư mục lưu video")
+    return video
+
+
+def _video_subtitles(video: Path) -> list[str]:
+    return sorted(str(file) for file in video.parent.glob("*.srt") if file.name.startswith(video.stem + "."))
 
 
 def run_download(ctx) -> Result:
     p = ctx.params
-    out_dir = p.get("out_dir") or _film_dir(ctx)
-    args = [ctx.job["link"], "--out", out_dir, "--quality", p.get("quality") or "Cao nhất có thể"]
+    out_dir = p.get("out_dir") or _film_dir(ctx.job, ctx.settings)
+    quality = p.get("quality") or "Cao nhất có thể"
+    args = [ctx.job["link"], "--out", out_dir, "--quality", quality]
     if not _flag(p.get("subs", True)):
         args.append("--no-subs")
     if p.get("cookies"):
         args += ["--cookies", p["cookies"]]
-    r = ctx.engine_run("download", args)
+    folders = (Path(out_dir),) if p.get("out_dir") else (Path(out_dir), ctx.settings.media_dir)
+    local = ctx.vars.get("local_video")
+    existing = (local_video_path(ctx.settings.media_dir, local) if local else
+                _existing_bilibili_video(ctx.job["link"], folders, quality.startswith("Chỉ âm thanh")))
+    if existing:
+        ctx.log(f"Dùng video có sẵn: {existing.name}")
+        r = {"video": str(existing), "title": existing.stem, "site": "local",
+             "subs": _video_subtitles(existing)}
+    else:
+        r = ctx.engine_run("download", args)
     subs = r.get("subs") or []
     video = r.get("video", "")
     cut = ctx.vars.get("cut") or {}
     if cut.get("video") and cut.get("from") == video and Path(cut["video"]).is_file():   # chạy lại từ đầu: giữ bản đã cắt
         ctx.log(f"Dùng bản đã cắt bỏ đoạn {cut.get('spec', '')}: {Path(cut['video']).name}")
         video = cut["video"]
-        stem = Path(video).stem
-        subs = sorted(str(f) for f in Path(video).parent.glob(stem + ".*.srt"))
+        subs = _video_subtitles(Path(video))
     return Result(output=r, vars={"video": video, "title": r.get("title", ""), "film_dir": out_dir,
                                   "subs": subs, "has_zh": any(s.endswith(".zh.srt") for s in subs)})
 
@@ -185,7 +231,7 @@ def run_translate(ctx) -> Result:
         if str(p.get(key) or "").strip():
             args += [flag, str(int(float(p[key])))]
     from .prompts import build, read_series
-    fdir = Path(v.get("film_dir") or _film_dir(ctx))
+    fdir = Path(v.get("film_dir") or _film_dir(ctx.job, ctx.settings))
     series_prompt = read_series(fdir.parent, fdir.name)["prompt"] if fdir.name else ""
     text = build(ctx.ex.db.meta_get("prompt_global"), series_prompt, v.get("revise_note") or "")
     if text:                                     # prompt của dashboard (chung + bộ phim + ghi chú dịch lại)
@@ -245,10 +291,14 @@ register(NodeType("engine.check", "Kiểm tra", "engine", run_check, params=[
 ], help="python -m app.cli check — báo cáo cho cổng duyệt"))
 
 
+def job_work_dir(job, settings) -> Path:
+    base = job["vars"].get("film_dir") or _film_dir(job, settings)
+    return Path(base) / ".vietsub_admin" / f"job-{job['id']}"
+
+
 def _work_dir(ctx) -> Path:
     """Thư mục riêng của job trong thư mục phim: file overrides, ảnh xem thử."""
-    base = ctx.vars.get("film_dir") or _film_dir(ctx)
-    d = Path(base) / ".vietsub_admin" / f"job-{ctx.job['id']}"
+    d = job_work_dir(ctx.job, ctx.settings)
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -308,7 +358,8 @@ register(NodeType("engine.detect_logo", "Dò logo", "engine", run_detect_logo, r
     Param("use_default_logo", "Chèn logo kênh mặc định (trang Logo kênh)", "bool", True,
           help="Mẫu của bộ phim hoặc ô đường dẫn bên dưới được ưu tiên hơn"),
     Param("logo_path", "Logo riêng cho quy trình này (đường dẫn file .png)", "text", "", help="Để trống = dùng logo kênh mặc định"),
-    Param("logo_pos", "Vị trí logo", "select", "tr", ["tr", "tl", "br", "bl"], help="tr = trên phải, tl = trên trái…"),
+    Param("logo_pos", "Vị trí logo", "select", "tr", ["tr", "tl", "br", "bl", "cover"],
+          help="cover = giữa dải che phụ đề"),
     Param("logo_size", "Cỡ logo (% chiều ngang)", "number", 12),
 ], help="python -m app.cli detect-logo — tìm logo/watermark đứng yên ở mép khung; ghi vars.render_overrides"))
 
@@ -334,6 +385,59 @@ def run_preview(ctx) -> Result:
 register(NodeType("engine.preview", "Xem thử khung hình", "engine", run_preview, retries=1, params=[
     Param("at", "Chụp ở giây", "text", "", help="vd 30,95 — để trống = 25% và 60% thời lượng"),
 ], help="python -m app.cli preview — ảnh trước (khung đỏ: logo sẽ làm mờ, khung cam: dải che phụ đề) và ảnh sau"))
+
+
+def run_dub(ctx) -> Result:
+    if not _flag(ctx.params.get("enabled", True)):
+        ctx.log("Đã tắt giọng Việt online")
+        return Result(output={"skipped": True}, vars={"dub_audio": ""})
+    video, sub = ctx.vars.get("video"), ctx.vars.get("vi")
+    if not video or not sub:
+        raise ValueError("Cần video và phụ đề tiếng Việt để tạo giọng đọc")
+    out = str(_work_dir(ctx) / "giong-viet.m4a")
+    p = ctx.params
+    args = [video, sub, "--out", out, "--voice", p.get("voice") or "vi-VN-HoaiMyNeural",
+            "--rate", str(p.get("rate", 12)), "--original-volume", str(p.get("original_volume", 15))]
+    result = ctx.engine_run("dub", args)
+    return Result(output=result, vars={"dub_audio": result["audio"]})
+
+
+register(NodeType("engine.dub", "Giọng Việt online", "engine", run_dub, params=[
+    Param("enabled", "Bật giọng Việt online", "bool", True),
+    Param("voice", "Giọng", "select", "vi-VN-HoaiMyNeural", ["vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural"]),
+    Param("rate", "Điều chỉnh tốc độ đọc (%)", "number", 12),
+    Param("original_volume", "Âm lượng tiếng gốc (%)", "number", 15),
+], help="Đọc phụ đề tiếng Việt bằng Edge TTS rồi trộn tiếng gốc"))
+
+
+def social_clip_args(job, output: Path, length, start=None) -> list[str]:
+    v = job["vars"]
+    if not v.get("out"):
+        raise ValueError("Cần bản MP4 đã xuất để tạo clip TikTok")
+    args = [v["out"], "--out", str(output), "--length", str(length)]
+    if start is not None:
+        args += ["--start", str(start)]
+    elif v.get("vi"):
+        args += ["--sub", v["vi"]]
+    return args
+
+
+def run_social_clip(ctx) -> Result:
+    p = ctx.params
+    if not _flag(p.get("enabled", False)):
+        return Result(output={"skipped": True})
+    start = p.get("start")
+    args = social_clip_args(ctx.job, _work_dir(ctx) / "tiktok.mp4", p.get("length") or 600,
+                            None if start in (None, "") else start)
+    result = ctx.engine_run("social-clip", args)
+    return Result(output=result, vars={"social_clip": result})
+
+
+register(NodeType("engine.social_clip", "Tạo clip TikTok", "engine", run_social_clip, params=[
+    Param("enabled", "Bật tạo clip TikTok", "bool", False),
+    Param("length", "Thời lượng clip (giây)", "number", 600),
+    Param("start", "Bắt đầu (giây)", "number", "", help="Để trống để AI gợi ý theo phụ đề Việt"),
+], help="Xuất bản dọc riêng từ bản MP4 đã dựng"))
 
 
 def run_render(ctx) -> Result:

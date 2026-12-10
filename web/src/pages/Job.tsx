@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorAlert, Field, LabelChip, StatusBadge } from "@/components/common";
 import { ago, clock, duration, fileName } from "@/lib/format";
@@ -19,10 +20,11 @@ import { isAdmin, useUser } from "@/auth";
 import { FramePreview } from "@/components/FramePreview";
 import { SuggestCard } from "@/components/SuggestCard";
 import { CutCard } from "@/components/CutCard";
+import { SocialClipCard } from "@/components/SocialClipCard";
 import { ChatCard } from "@/components/ChatCard";
 
 const RUN_TEXT: Record<string, string> = {
-  done: "Xong", running: "Đang chạy", waiting: "Đang chờ duyệt", failed: "Lỗi", stopped: "Đã dừng",
+  done: "Xong", running: "Đang chạy", waiting: "Đang chờ duyệt", failed: "Lỗi", stopped: "Đã dừng", skipped: "Đã bỏ qua",
 };
 const DOT: Record<string, string> = {
   done: "bg-emerald-600 text-white", running: "bg-blue-600 text-white", waiting: "bg-amber-500 text-white",
@@ -38,6 +40,13 @@ export default function JobPage() {
   const { data: job, error, reload } = usePoll(() => api.get<JobFull>(`/api/jobs/${id}`), [id], 2500);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [filename, setFilename] = useState("");
+  const canUseLocal = !!job && ["failed", "stopped"].includes(job.state) &&
+    !!job.graph?.nodes.some((node) => node.id === job.cursor[0]?.node && node.type === "engine.download");
+  const localVideos = usePoll(
+    () => canUseLocal ? api.get<string[]>("/api/jobs/local-videos") : Promise.resolve([]),
+    [canUseLocal, id], canUseLocal ? 4000 : 0,
+  );
 
   async function act(path: string, body: unknown = {}, done = "") {
     setBusy(true);
@@ -128,8 +137,27 @@ export default function JobPage() {
             {!steps.length && <p className="px-4 py-8 text-center text-muted-foreground">{s === "queued" ? "Đang chờ tới lượt chạy…" : "Chưa có bước nào chạy."}</p>}
           </Card>
 
+          {canUseLocal && <Card>
+            <CardHeader><CardTitle>Dùng video đã tải</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Mở <a className="underline" href="https://snapany.com/download-bilibili-video" target="_blank" rel="noreferrer">SnapAny</a>,
+                dán link Bilibili và lưu MP4 vào thư mục lưu video của Admin.
+              </p>
+              <ErrorAlert msg={localVideos.error} />
+              <NativeSelect className="w-full" aria-label="Chọn file video" value={filename} onChange={(e) => setFilename(e.target.value)}>
+                <NativeSelectOption value="">Chọn file video</NativeSelectOption>
+                {localVideos.data?.map((name) => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
+              </NativeSelect>
+              <Button disabled={busy || !localVideos.data?.includes(filename)}
+                onClick={() => void act("use-local-video", { filename }, "Đã gắn video và đưa job vào hàng chờ")}>
+                Dùng file và chạy tiếp
+              </Button>
+            </CardContent>
+          </Card>}
           <FramePreview job={job} onChanged={reload} editable={!["running", "queued"].includes(s)} />
           <CutCard job={job} onChanged={reload} />
+          <SocialClipCard job={job} onChanged={reload} />
           <SuggestCard job={job} />
           {s === "waiting" && <GateCard job={job} busy={busy} onDecide={(ok, note) => act(ok ? "approve" : "reject", { note }, ok ? "Đã duyệt — quy trình chạy tiếp" : "Đã yêu cầu sửa")} />}
           <ChatCard job={job} onChanged={reload} />

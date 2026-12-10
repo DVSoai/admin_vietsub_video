@@ -4,6 +4,7 @@ Chạy: python -m server  (hoặc run.bat). Mặc định chỉ nghe 127.0.0.1:8
 from __future__ import annotations
 
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -62,7 +63,8 @@ class UserPatch(BaseModel):
 
 
 class JobIn(BaseModel):
-    link: str
+    link: str = ""
+    local_video: str = ""
     title: str = ""
     labels: list[str] = Field(default_factory=list)
     note: str = ""
@@ -138,6 +140,15 @@ class CutIn(BaseModel):
     remove: str                     # "10:25-hết" / "0-0:05, 10:25-hết"
 
 
+class LocalVideoIn(BaseModel):
+    filename: str
+
+
+class SocialClipIn(BaseModel):
+    start: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    length: float = Field(default=600, ge=1, le=900, allow_inf_nan=False)
+
+
 class AiKeyIn(BaseModel):
     key: str
     provider: str = "auto"
@@ -188,15 +199,23 @@ class Api:
 
     def create_job(self, data: JobIn, actor: str, source: str = "dashboard") -> dict:
         link = data.link.strip()
-        if not link:
+        local = None
+        if data.local_video:
+            try:
+                local = node_mod.local_video_path(self.s.media_dir, data.local_video)
+            except (ValueError, OSError) as e:
+                raise HTTPException(400, "Không tìm thấy video hợp lệ trong thư mục lưu video") from e
+        if not link and local is None:
             raise HTTPException(400, "Thiếu link")
         wf_id = data.workflow_id or self.default_workflow_id()
         if not wf_id or not self.db.one("SELECT id FROM workflows WHERE id=?", (wf_id,)):
             raise HTTPException(400, "Chưa có quy trình nào đang bật")
         labels = [x.strip() for x in data.labels if x.strip()]
         now = time.time()
-        jid = self.db.insert("jobs", title=data.title.strip() or link[:80], link=link, labels=labels, note=data.note,
-                             series=data.series.strip(), source=source, workflow_id=wf_id, state="queued", vars={},
+        jid = self.db.insert("jobs", title=data.title.strip() or (local.stem if local else link[:80]),
+                             link=link, labels=labels, note=data.note,
+                             series=data.series.strip(), source=source, workflow_id=wf_id, state="queued",
+                             vars={"local_video": data.local_video} if local else {},
                              cursor=[], created_at=now, updated_at=now)
         self.db.event(jid, "system", actor, f"tạo job từ {'Telegram' if source == 'telegram' else 'dashboard'}"
                       + (f": “{data.note}”" if data.note else ""))
@@ -208,6 +227,8 @@ class Api:
     def create_jobs(self, data: JobIn, actor: str, source: str = "dashboard") -> tuple[list[dict], dict]:
         """Link nhiều tập -> mỗi tập một job (chung tên bộ phim). Link một tập -> một job như cũ."""
         from .episodes import parse
+        if data.local_video:
+            return [self.create_job(data, actor, source)], {}
         link = data.link.strip()
         if not link:
             raise HTTPException(400, "Thiếu link")
@@ -322,7 +343,7 @@ def clean_overrides(ov: dict) -> dict:
         if path and not path.lower().endswith((".png", ".webp", ".jpg", ".jpeg")):
             raise HTTPException(400, "Logo phải là file ảnh .png / .jpg / .webp")
         pos = lg.get("pos", "tr")
-        if pos not in ("tl", "tr", "bl", "br"):
+        if pos not in ("tl", "tr", "bl", "br", "cover"):
             raise HTTPException(400, "Vị trí logo không hợp lệ")
         out["logo"] = {"path": path, "pos": pos, "size": int(_pct(lg.get("size", 12), 2, 60)),
                        "opacity": int(_pct(lg.get("opacity", 90), 5, 100))}
@@ -508,6 +529,19 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
         jobs, info = api.create_jobs(data, user["display_name"])
         return {**job_view(jobs[0]), "batch": [j["id"] for j in jobs], "episodes_total": len(info.get("episodes") or []) or 1}
 
+    @app.get("/api/jobs/local-videos")
+    def local_videos(_: dict = Depends(current_user)):
+        root = api.s.media_dir
+        names = []
+        if root.is_dir():
+            for file in root.iterdir():
+                try:
+                    node_mod.local_video_path(root, file.name)
+                except (ValueError, OSError):
+                    continue
+                names.append(file.name)
+        return sorted(names, key=str.casefold)
+
     @app.get("/api/jobs/{jid}")
     def jobs_get(jid: int, _: dict = Depends(current_user)):
         return job_view(get_job(jid), full=True)
@@ -537,6 +571,27 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
             raise HTTPException(409, "Job không chạy")
         api.db.event(jid, "system", user["display_name"], "yêu cầu dừng job")
         return job_view(api.db.job(jid))
+
+    @app.post("/api/jobs/{jid}/use-local-video")
+    def jobs_use_local_video(jid: int, data: LocalVideoIn, user: dict = Depends(current_user)):
+        with api.db.lock:
+            job = get_job(jid)
+            workflow = api.db.one("SELECT graph FROM workflows WHERE id=?", (job["workflow_id"],))
+            current = (job["cursor"] or [{}])[0].get("node")
+            nodes = workflow["graph"]["nodes"] if workflow else []
+            if job["state"] not in ("failed", "stopped") or not any(
+                n["id"] == current and n["type"] == "engine.download" for n in nodes
+            ):
+                raise HTTPException(409, "Chỉ dùng được khi job lỗi hoặc đã dừng ở bước Tải video")
+            try:
+                video = node_mod.local_video_path(api.s.media_dir, data.filename)
+            except (ValueError, OSError) as e:
+                raise HTTPException(400, "Không tìm thấy video hợp lệ trong thư mục lưu video") from e
+            variables = {**job["vars"], "local_video": video.relative_to(api.s.media_dir.resolve()).as_posix()}
+            api.db.update_job(jid, vars=variables, state="queued", error="", progress=0)
+            api.db.event(jid, "system", user["display_name"], f"Dùng video đã tải: {video.name}")
+        api.runner.wake()
+        return job_view(get_job(jid))
 
     @app.post("/api/jobs/{jid}/retry")
     def jobs_retry(jid: int, user: dict = Depends(current_user)):
@@ -670,6 +725,35 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
 
     # ------------------------------------------------------------ cắt bỏ đoạn không phải nội dung phim
     RERUN_FROM = ("engine.detect_logo", "engine.preview", "engine.capcut_pack", "engine.render")
+
+    @app.post("/api/jobs/{jid}/social-clip")
+    def jobs_social_clip(jid: int, data: SocialClipIn, user: dict = Depends(current_user)):
+        job = get_job(jid)
+        if job["state"] in ("running", "queued") or not job["vars"].get("out"):
+            raise HTTPException(409, "Đợi job xuất MP4 xong rồi tạo clip")
+        output = node_mod.job_work_dir(job, api.s).resolve() / f"tiktok-{uuid.uuid4().hex}.mp4"
+        node = {"type": "engine.social_clip", "name": "Tạo clip TikTok"}
+        try:
+            args = node_mod.social_clip_args(job, output, data.length, data.start)
+            result = api.engine.run("social-clip", args, timeout=3600)
+        except (EngineError, ValueError) as e:
+            api.notifier.emit("step.failed", job, {"node": node, "error": str(e)})
+            raise HTTPException(400, f"Không tạo được clip: {e}") from e
+        if data.start is not None:
+            result["choices"] = (job["vars"].get("social_clip") or {}).get("choices", [])
+        api.db.set_var(jid, social_clip=result)
+        api.db.event(jid, "system", user["display_name"], "Đã xuất clip TikTok")
+        api.notifier.emit("step.finished", api.db.job(jid), {"node": node})
+        return result
+
+    @app.get("/api/jobs/{jid}/social-clip")
+    def jobs_social_clip_file(jid: int, download: bool = False, _: dict = Depends(current_user)):
+        job = get_job(jid)
+        path = Path((job["vars"].get("social_clip") or {}).get("path") or "").resolve()
+        if path.parent != node_mod.job_work_dir(job, api.s).resolve() or not path.is_file():
+            raise HTTPException(404, "Chưa có clip TikTok")
+        return FileResponse(path, media_type="video/mp4", filename=f"job-{jid}-tiktok.mp4" if download else None,
+                            headers={"Cache-Control": "no-store"})
 
     @app.post("/api/jobs/{jid}/cut")
     def jobs_cut(jid: int, data: CutIn, user: dict = Depends(current_user)):

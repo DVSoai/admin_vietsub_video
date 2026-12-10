@@ -175,7 +175,8 @@ function HookDialog({ hook, events, onClose, onSaved }: { hook: Partial<Hook> | 
               <Input value={match.label || ""} onChange={(e) => setH({ ...h, match: { ...match, label: e.target.value } })} placeholder="(mọi job)" />
             </Field>
             <Field label="Chỉ loại node">
-              <Input value={match.node_type || ""} onChange={(e) => setH({ ...h, match: { ...match, node_type: e.target.value } })} placeholder="vd engine.translate" />
+              <Input value={match.node_type || ""} onChange={(e) => setH({ ...h, match: { ...match, node_type: e.target.value } })}
+                placeholder="vd engine.dub hoặc engine.social_clip" />
             </Field>
           </div>
           <div className="flex flex-col gap-2">

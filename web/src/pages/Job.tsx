@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, Check, ChevronDown, Lock, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Lock, Play, RotateCcw, Pause, Trash2, X } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
@@ -93,22 +93,25 @@ export default function JobPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {s === "running" && <Button variant="outline" disabled={busy} onClick={() => act("stop", {}, "Đã yêu cầu dừng")}><Square /> Dừng</Button>}
-          {(s === "failed" || s === "stopped") && <Button disabled={busy} onClick={() => act("retry", {}, "Đã đưa vào hàng chờ")}><Play /> Chạy lại từ bước dở</Button>}
+          {["running", "queued"].includes(s) && <Button variant="outline" disabled={busy} onClick={() => act("pause", {}, "Đã gửi yêu cầu tạm dừng")}><Pause /> Tạm dừng</Button>}
+          {s === "pausing" && <Button variant="outline" disabled>Đang lưu tiến độ…</Button>}
+          {s === "stopped" && <Button disabled={busy} onClick={() => act("resume", {}, "Đã đưa vào hàng chờ")}><Play /> Tiếp tục</Button>}
+          {s === "failed" && <Button disabled={busy} onClick={() => act("retry", {}, "Đã đưa vào hàng chờ")}><Play /> Chạy lại từ bước dở</Button>}
           {["failed", "stopped", "done", "waiting", "cancelled"].includes(s) && (
             <Button variant="outline" disabled={busy} onClick={() => setConfirm({
               title: "Chạy lại từ đầu?", desc: "Quy trình chạy lại từ trigger. File đã có (video, .zh.srt) sẽ được dùng lại, không tải lại.",
               run: () => act("restart", {}, "Đã đưa vào hàng chờ"),
             })}><RotateCcw /> Chạy lại từ đầu</Button>
           )}
-          {!["running", "cancelled"].includes(s) && <Button variant="outline" disabled={busy} onClick={() => act("close", {}, "Đã đóng job")}><X /> Đóng job</Button>}
-          {isAdmin(user) && s !== "running" && (
+          {!["running", "pausing", "cancelled"].includes(s) && <Button variant="outline" disabled={busy} onClick={() => act("close", {}, "Đã đóng job")}><X /> Đóng job</Button>}
+          {isAdmin(user) && !["running", "pausing"].includes(s) && (
             <Button variant="destructive" onClick={() => setConfirm({
               title: "Xoá job này?", desc: "Chỉ xoá trong dashboard (lịch sử, log). File video / phụ đề trên máy vẫn giữ nguyên.", run: remove,
             })}><Trash2 /> Xoá</Button>
           )}
         </div>
       </header>
+      {s === "stopped" && <p className="text-sm text-muted-foreground">Đã lưu vị trí trong quy trình và giữ các file trên máy. Bấm Tiếp tục khi muốn chạy lại bước đang dở.</p>}
       {s === "failed" && job.error && <ErrorAlert msg={`Lỗi: ${job.error}`} />}
       {s === "failed" && /api key|chưa chọn mô hình|key không đúng|hết lượt|HTTP 40[13]|HTTP 429/i.test(job.error || "") && (
         <p className="text-sm">Lỗi do key AI: <a href="#/ai-keys" className="font-medium text-primary underline">thêm / bật key ở trang Key AI</a> rồi bấm chạy lại job.</p>
@@ -161,7 +164,7 @@ export default function JobPage() {
           <SuggestCard job={job} />
           {s === "waiting" && <GateCard job={job} busy={busy} onDecide={(ok, note) => act(ok ? "approve" : "reject", { note }, ok ? "Đã duyệt — quy trình chạy tiếp" : "Đã yêu cầu sửa")} />}
           <ChatCard job={job} onChanged={reload} />
-          <Logs jobId={job.id} live={s === "running"} />
+          <Logs jobId={job.id} live={s === "running" || s === "pausing"} />
           <Activity job={job} onPosted={reload} />
         </div>
 

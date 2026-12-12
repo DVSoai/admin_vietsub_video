@@ -26,7 +26,7 @@ from .seed import seed
 from .settings import ROOT, Settings, load_settings
 from .workflow import Executor, validate
 
-OPEN_STATES = ("queued", "running", "waiting", "failed", "stopped")
+OPEN_STATES = ("queued", "running", "pausing", "waiting", "failed", "stopped")
 CLOSED_STATES = ("done", "cancelled")
 
 
@@ -462,7 +462,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
     # ------------------------------------------------------------ hệ thống
     @app.get("/api/system")
     def system(refresh: bool = False, _: dict = Depends(current_user)):
-        busy = api.db.one("SELECT COUNT(*) AS n FROM jobs WHERE state='running'")["n"]
+        busy = api.db.one("SELECT COUNT(*) AS n FROM jobs WHERE state IN ('running','pausing')")["n"]
         return {
             "engine": api.engine_info(refresh),
             "engine_dir": str(s.engine_dir),
@@ -560,17 +560,22 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
     def jobs_reject(jid: int, data: DecisionIn, user: dict = Depends(current_user)):
         return job_view(api.decide(jid, False, data.note, user))
 
+    @app.post("/api/jobs/{jid}/pause")
     @app.post("/api/jobs/{jid}/stop")
     def jobs_stop(jid: int, user: dict = Depends(current_user)):
-        job = get_job(jid)
-        if job["state"] == "running":
-            api.executor.request_stop(jid)
-        elif job["state"] in ("queued", "waiting"):
-            api.db.update_job(jid, state="stopped")
-        else:
-            raise HTTPException(409, "Job không chạy")
-        api.db.event(jid, "system", user["display_name"], "yêu cầu dừng job")
-        return job_view(api.db.job(jid))
+        with api.db.lock:
+            job = get_job(jid)
+            if job["state"] == "pausing":
+                return job_view(job)
+            if job["state"] == "running":
+                api.db.update_job(jid, state="pausing")
+                api.executor.request_stop(jid)
+            elif job["state"] in ("queued", "waiting"):
+                api.db.update_job(jid, state="stopped")
+            else:
+                raise HTTPException(409, "Job không chạy")
+            api.db.event(jid, "system", user["display_name"], "yêu cầu tạm dừng job")
+            return job_view(api.db.job(jid))
 
     @app.post("/api/jobs/{jid}/use-local-video")
     def jobs_use_local_video(jid: int, data: LocalVideoIn, user: dict = Depends(current_user)):
@@ -593,20 +598,22 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
         api.runner.wake()
         return job_view(get_job(jid))
 
+    @app.post("/api/jobs/{jid}/resume")
     @app.post("/api/jobs/{jid}/retry")
     def jobs_retry(jid: int, user: dict = Depends(current_user)):
-        job = get_job(jid)
-        if job["state"] not in ("failed", "stopped"):
-            raise HTTPException(409, "Chỉ chạy lại job lỗi hoặc đã dừng")
-        api.db.update_job(jid, state="queued", error="")
-        api.db.event(jid, "system", user["display_name"], "chạy lại từ bước dở")
+        with api.db.lock:
+            job = get_job(jid)
+            if job["state"] not in ("failed", "stopped"):
+                raise HTTPException(409, "Chỉ chạy lại job lỗi hoặc đã tạm dừng")
+            api.db.update_job(jid, state="queued", error="")
+            api.db.event(jid, "system", user["display_name"], "tiếp tục từ bước dở")
         api.runner.wake()
         return job_view(api.db.job(jid))
 
     @app.post("/api/jobs/{jid}/restart")
     def jobs_restart(jid: int, user: dict = Depends(current_user)):
         job = get_job(jid)
-        if job["state"] in ("running", "queued"):
+        if job["state"] in ("running", "pausing", "queued"):
             raise HTTPException(409, "Job đang chạy hoặc đang chờ chạy")
         api.db.update_job(jid, state="queued", error="", cursor=[], progress=0)
         api.db.event(jid, "system", user["display_name"], "chạy lại từ đầu (dùng lại file đã có)")
@@ -616,7 +623,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
     @app.post("/api/jobs/{jid}/close")
     def jobs_close(jid: int, user: dict = Depends(current_user)):
         job = get_job(jid)
-        if job["state"] == "running":
+        if job["state"] in ("running", "pausing"):
             raise HTTPException(409, "Dừng job trước khi đóng")
         api.db.update_job(jid, state="cancelled", cursor=[])
         api.db.event(jid, "system", user["display_name"], "đóng job")
@@ -658,7 +665,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
     @app.put("/api/jobs/{jid}/overrides")
     def jobs_overrides(jid: int, data: OverridesIn, user: dict = Depends(current_user)):
         job = get_job(jid)
-        if job["state"] == "running":
+        if job["state"] in ("running", "pausing"):
             raise HTTPException(409, "Job đang chạy, chờ xong bước hiện tại")
         ov = clean_overrides(data.overrides)
         api.db.set_var(jid, render_overrides=ov)
@@ -674,7 +681,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
         from .nodes import REGISTRY
         from .workflow import Ctx
         job = get_job(jid)
-        if job["state"] in ("running", "queued"):
+        if job["state"] in ("running", "pausing", "queued"):
             raise HTTPException(409, "Job đang chạy, chờ xong bước hiện tại")
         if not job["vars"].get("video"):
             raise HTTPException(409, "Job chưa có video")
@@ -729,7 +736,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
     @app.post("/api/jobs/{jid}/social-clip")
     def jobs_social_clip(jid: int, data: SocialClipIn, user: dict = Depends(current_user)):
         job = get_job(jid)
-        if job["state"] in ("running", "queued") or not job["vars"].get("out"):
+        if job["state"] in ("running", "pausing", "queued") or not job["vars"].get("out"):
             raise HTTPException(409, "Đợi job xuất MP4 xong rồi tạo clip")
         output = node_mod.job_work_dir(job, api.s).resolve() / f"tiktok-{uuid.uuid4().hex}.mp4"
         node = {"type": "engine.social_clip", "name": "Tạo clip TikTok"}
@@ -762,7 +769,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
         from .nodes import REGISTRY
         from .workflow import Ctx
         job = get_job(jid)
-        if job["state"] in ("running", "queued"):
+        if job["state"] in ("running", "pausing", "queued"):
             raise HTTPException(409, "Job đang chạy — bấm Dừng hoặc đợi tới cổng duyệt rồi cắt")
         v = job["vars"]
         video = v.get("video") or ""
@@ -880,7 +887,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
             v = job["vars"]
             t = a["type"]
             try:
-                if t in ("cut", "logo", "cover", "edit_line", "fix_name", "approve", "retry") and job["state"] in ("running", "queued"):
+                if t in ("cut", "logo", "cover", "edit_line", "fix_name", "approve", "retry") and job["state"] in ("running", "pausing", "queued"):
                     raise HTTPException(409, "job đang chạy — bấm Dừng hoặc đợi tới cổng duyệt")
                 if t == "cut":
                     jobs_cut(jid, CutIn(remove=a["remove"]), user)
@@ -944,7 +951,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
                     if gate_rejects_to_translate(job):
                         api.decide(jid, False, a.get("note") or "", user)
                     else:
-                        if job["state"] in ("running", "queued", "waiting"):
+                        if job["state"] in ("running", "pausing", "queued", "waiting"):
                             raise HTTPException(409, "chỉ dịch lại được khi job chờ ở cổng duyệt phụ đề, hoặc đã xong / lỗi / dừng")
                         api.db.set_var(jid, revise_note=a.get("note") or "")
                         if not rerun_from(jid, ("engine.translate",)):
@@ -995,7 +1002,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
     @app.delete("/api/jobs/{jid}")
     def jobs_delete(jid: int, _: dict = Depends(admin_user)):
         job = get_job(jid)
-        if job["state"] == "running":
+        if job["state"] in ("running", "pausing"):
             raise HTTPException(409, "Dừng job trước khi xoá")
         for t in ("node_runs", "logs", "events"):
             api.db.x(f"DELETE FROM {t} WHERE job_id=?", (jid,))
@@ -1121,7 +1128,7 @@ def create_app(settings: Settings | None = None, engine=None, http=None, start_t
 
     @app.delete("/api/workflows/{wid}")
     def wf_delete(wid: int, _: dict = Depends(admin_user)):
-        n = api.db.one("SELECT COUNT(*) AS n FROM jobs WHERE workflow_id=? AND state IN ('queued','running','waiting')", (wid,))["n"]
+        n = api.db.one("SELECT COUNT(*) AS n FROM jobs WHERE workflow_id=? AND state IN ('queued','running','pausing','waiting','stopped')", (wid,))["n"]
         if n:
             raise HTTPException(409, f"Còn {n} job đang dùng quy trình này")
         api.db.x("DELETE FROM workflows WHERE id=?", (wid,))

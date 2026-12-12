@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   series TEXT NOT NULL DEFAULT '',     -- thư mục bộ phim (dùng chung glossary, sửa tên giữa các tập)
   source TEXT NOT NULL DEFAULT 'dashboard',
   workflow_id INTEGER,
-  state TEXT NOT NULL DEFAULT 'queued',-- queued|running|waiting|failed|stopped|done|cancelled
+  state TEXT NOT NULL DEFAULT 'queued',-- queued|running|pausing|waiting|failed|stopped|done|cancelled
   vars TEXT NOT NULL DEFAULT '{}',     -- dữ liệu job: video, src, vi, report, out...
   cursor TEXT NOT NULL DEFAULT '[]',   -- node đang chờ chạy (để chạy tiếp sau cổng duyệt / chạy lại)
   progress REAL NOT NULL DEFAULT 0,

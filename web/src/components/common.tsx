@@ -9,9 +9,10 @@ import type { JobState } from "@/api";
 export const STATE_TEXT: Record<JobState, string> = {
   queued: "Hàng chờ",
   running: "Đang chạy",
+  pausing: "Đang tạm dừng",
   waiting: "Chờ duyệt",
   failed: "Lỗi",
-  stopped: "Đã dừng",
+  stopped: "Đã tạm dừng",
   done: "Xong",
   cancelled: "Đã đóng",
 };
@@ -19,6 +20,7 @@ export const STATE_TEXT: Record<JobState, string> = {
 const TONE: Record<string, string> = {
   queued: "bg-slate-100 text-slate-700",
   running: "bg-blue-50 text-blue-800",
+  pausing: "bg-amber-50 text-amber-800",
   waiting: "bg-amber-50 text-amber-900",
   failed: "bg-red-50 text-red-800",
   stopped: "bg-zinc-100 text-zinc-700",

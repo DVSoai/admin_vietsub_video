@@ -4,6 +4,7 @@ WORKERS=1 (mặc định) vì một máy một GPU: TTS / NVENC chạy song song
 from __future__ import annotations
 
 import threading
+import time
 import traceback
 
 from .db import Database
@@ -22,6 +23,12 @@ class Runner:
         for j in self.db.q("SELECT id FROM jobs WHERE state='running'"):
             self.db.update_job(j["id"], state="failed", error="Dashboard bị tắt khi job đang chạy — bấm Chạy lại để tiếp tục")
             self.db.event(j["id"], "system", "hệ thống", "Dashboard khởi động lại, job đang chạy dở bị dừng")
+
+        for j in self.db.q("SELECT id FROM jobs WHERE state='pausing'"):
+            self.db.x("UPDATE node_runs SET status='stopped', finished_at=? WHERE job_id=? AND status='running'",
+                      (time.time(), j["id"]))
+            self.db.update_job(j["id"], state="stopped")
+            self.db.event(j["id"], "system", "hệ thống", "Job đã tạm dừng sau khi dashboard khởi động lại")
 
     def start(self):
         self.recover()
@@ -45,7 +52,8 @@ class Runner:
             row = self.db.one("SELECT id FROM jobs WHERE state='queued' ORDER BY updated_at, id LIMIT 1")
             if not row:
                 return None
-            self.db.update_job(row["id"], state="running")
+            self.ex.stop_event(row["id"]).clear()
+            self.db.update_job(row["id"], state="running", error="")
             return row["id"]
 
     def _loop(self):

@@ -224,9 +224,6 @@ def test_loi_roi_chay_lai_tu_buoc_do(tmp_path):
     c, api, eng = make(tmp_path, resp)
     login_admin(c)
     job = c.post("/api/jobs", json={"link": "https://b23.tv/abc"}, headers=H).json()
-    api.executor.run  # noqa: B018
-    import server.workflow as wfm
-    wfm.time.sleep = lambda s: None                                 # bỏ chờ giữa các lần thử lại
     api.runner.run_once()
     j = api.db.job(job["id"])
     assert j["state"] == "failed" and "quota" in j["error"]
@@ -249,6 +246,55 @@ def test_dung_job(tmp_path):
     api.runner.run_once()
     j = api.db.job(job["id"])
     assert j["state"] == "stopped" and j["cursor"][0]["node"] == "tr"
+
+
+def test_tam_dung_job_dang_cho_va_tiep_tuc_sau_khoi_dong(tmp_path):
+    c, api, _ = make(tmp_path, ok_responses())
+    login_admin(c)
+    jid = c.post("/api/jobs", json={"link": "https://b23.tv/abc"}, headers=H).json()["id"]
+    path = f"/api/jobs/{jid}"
+    assert c.post(path + "/pause", headers=H).json()["state"] == "stopped"
+    assert api.runner.run_once() is False
+
+    fresh, fresh_api, eng = make(tmp_path, ok_responses())
+    fresh.cookies.update(c.cookies)
+    fresh_api.runner.recover()
+    assert fresh.get(path).json()["state"] == "stopped"
+    assert fresh_api.runner.run_once() is False
+    assert fresh.post(path + "/resume", headers=H).json()["state"] == "queued"
+    assert fresh_api.runner.run_once()
+    assert sum(cmd == "download" for cmd, _ in eng.calls) == 1
+
+
+def test_tam_dung_khi_dang_tai_va_chay_tiep_dung_buoc(tmp_path):
+    responses = ok_responses()
+    c, api, eng = make(tmp_path, responses)
+    login_admin(c)
+    jid = c.post("/api/jobs", json={"link": "https://b23.tv/abc"}, headers=H).json()["id"]
+    path = f"/api/jobs/{jid}"
+    downloaded = eng.responses["download"]
+
+    def tai_do(_args):
+        assert c.post(path + "/pause", headers=H).json()["state"] == "pausing"
+        assert c.post(path + "/resume", headers=H).status_code == 409
+        assert api.executor.stop_event(jid).is_set()
+        return EngineError("Đã tạm dừng", 130)
+
+    eng.responses["download"] = tai_do
+    api.runner.run_once()
+    job = c.get(path).json()
+    assert job["state"] == "stopped"
+    assert job["cursor"] == [{"node": "dl"}]
+    assert all(cmd != "translate" for cmd, _ in eng.calls)
+    assert api.runner.run_once() is False
+
+    eng.responses["download"] = downloaded
+    assert c.post(path + "/resume", headers=H).status_code == 200
+    assert api.runner.run_once()
+    assert not api.executor.stop_event(jid).is_set()
+    downloads = [args for cmd, args in eng.calls if cmd == "download"]
+    assert len(downloads) == 2 and downloads[0] == downloads[1]
+    assert sum(run["node_type"] == "trigger.manual" for run in c.get(path).json()["runs"]) == 1
 
 
 def test_sai_tham_so_khong_thu_lai(tmp_path):

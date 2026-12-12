@@ -48,6 +48,8 @@ class Engine:
 
     def run(self, cmd: str, args: list[str], on_record: OnRecord | None = None,
             stop: threading.Event | None = None, timeout: float | None = None) -> dict:
+        if stop is not None and stop.is_set():
+            raise EngineError("Đã tạm dừng", EXIT_STOPPED)
         ok, why = self.available()
         if not ok:
             raise EngineError(why, EXIT_CONFIG)
@@ -67,19 +69,27 @@ class Engine:
                 stderr_tail.append(line.rstrip())
                 del stderr_tail[:-40]
 
+        finished = threading.Event()
+
         def watch_stop():
-            while proc.poll() is None:
-                if stop is not None and stop.wait(0.5):
+            while not finished.is_set() and proc.poll() is None:
+                if stop is not None and stop.is_set():
                     stop_file.write_text("stop", encoding="utf-8")
+                    # Để trình tải đóng file .part hoặc hoàn tất ghép trước khi thoát.
+                    if cmd == "download":
+                        return
                     try:
                         proc.wait(timeout=30)
                     except subprocess.TimeoutExpired:
                         proc.kill()
                     return
+                finished.wait(0.5)
 
         threading.Thread(target=pump_err, daemon=True).start()
+        watcher = None
         if stop is not None:
-            threading.Thread(target=watch_stop, daemon=True).start()
+            watcher = threading.Thread(target=watch_stop, daemon=True)
+            watcher.start()
         result, error = None, None
         try:
             for line in proc.stdout:
@@ -100,11 +110,17 @@ class Engine:
                 on_record(rec)
             code = proc.wait(timeout=timeout)
         finally:
+            finished.set()
             if proc.poll() is None:
                 proc.kill()
+                proc.wait()
+            if watcher is not None:
+                watcher.join()
             stop_file.unlink(missing_ok=True)
         if code == 0 and result is not None:
             return result
+        if stop is not None and stop.is_set():
+            raise EngineError("Đã tạm dừng", EXIT_STOPPED)
         if error:
             raise EngineError(error.get("msg") or "Engine lỗi", int(error.get("code") or code or 1))
         tail = "\n".join(stderr_tail[-8:])

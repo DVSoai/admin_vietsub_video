@@ -60,6 +60,7 @@ class Ctx:
     params: dict
     decision: dict | None = None
     error: dict = field(default_factory=dict)
+    stop: threading.Event | None = None
 
     @property
     def vars(self) -> dict:
@@ -104,7 +105,7 @@ class Ctx:
                 db.log(jid, "✖ " + str(r.get("msg", "")), nid)
 
         db.update_job(jid, progress=0)
-        return self.ex.engine.run(cmd, args, on_record=on_record, stop=self.ex.stop_event(jid))
+        return self.ex.engine.run(cmd, args, on_record=on_record, stop=self.stop)
 
 
 class Executor:
@@ -134,14 +135,12 @@ class Executor:
             return self._fail(job, {"id": "", "name": "quy trình"}, "Sơ đồ quy trình lỗi: " + "; ".join(problems), [])
         nodes = {n["id"]: n for n in graph["nodes"]}
         stop = self.stop_event(job_id)
-        stop.clear()
         pending = list(job["cursor"] or [])
         if not pending:
             start = self._start_node(graph, job["source"])
             pending = [{"node": start["id"]}]
             self.db.event(job_id, "system", "hệ thống", f"Bắt đầu quy trình “{wf['name']}”")
         visits: dict[str, int] = {}
-        self.db.update_job(job_id, state="running", error="")
         while pending:
             entry = pending.pop(0)
             node = nodes.get(entry["node"])
@@ -152,6 +151,7 @@ class Executor:
                 return self._fail(self.db.job(job_id), node, f"Node chạy quá {MAX_VISITS} lần — kiểm tra dây vòng lặp", pending)
             if stop.is_set():
                 return self._stopped(self.db.job(job_id), node, [entry] + pending, None)
+            self.db.update_job(job_id, cursor=[entry] + pending)
             job = self.db.job(job_id)
             outcome = self._run_node(job, node, entry.get("decision"))
             kind = outcome[0]
@@ -159,7 +159,9 @@ class Executor:
                 self.db.update_job(job_id, state="waiting", cursor=[{"node": node["id"]}] + pending, progress=0)
                 return
             if kind == "stopped":
-                return self._stopped(self.db.job(job_id), node, [{"node": node["id"]}] + pending, outcome[1])
+                return self._stopped(self.db.job(job_id), node, [entry] + pending, outcome[1])
+            if kind == "failed" and stop.is_set():
+                return self._stopped(self.db.job(job_id), node, [entry] + pending, outcome[1])
             if kind == "failed":
                 return self._fail(self.db.job(job_id), node, outcome[2], pending, run_id=outcome[1])
             res: Result = outcome[1]
@@ -183,12 +185,13 @@ class Executor:
         name = node.get("name") or t.label
         self.db.update_job(job["id"], current_node=node["id"])
         retries = int(params.get("_retries", t.retries) or 0)
+        stop = self.stop_event(job["id"])
         attempt = 0
         while True:
             attempt += 1
             run_id = self.db.insert("node_runs", job_id=job["id"], node_id=node["id"], node_type=t.type, node_name=name,
                                     status="running", attempt=attempt, started_at=time.time())
-            ctx = Ctx(self, job, node, params, decision)
+            ctx = Ctx(self, job, node, params, decision, stop=stop)
             try:
                 res = t.run(ctx) or Result()
             except EngineError as e:
@@ -196,10 +199,10 @@ class Executor:
                     self.db.update("node_runs", run_id, status="stopped", error=str(e), finished_at=time.time())
                     return ("stopped", run_id)
                 self.db.update("node_runs", run_id, status="failed", error=str(e), finished_at=time.time())
-                if e.retryable and attempt <= retries and not self.stop_event(job["id"]).is_set():
+                if e.retryable and attempt <= retries and not stop.is_set():
                     self.db.log(job["id"], f"↻ {name} lỗi, thử lại lần {attempt}/{retries}: {e}", node["id"])
-                    time.sleep(min(30, 3 * attempt))
-                    continue
+                    if not stop.wait(min(30, 3 * attempt)):
+                        continue
                 return ("failed", run_id, str(e))
             except Exception as e:  # noqa: BLE001
                 self.db.update("node_runs", run_id, status="failed", error=f"{type(e).__name__}: {e}"
@@ -220,7 +223,7 @@ class Executor:
 
     def _stopped(self, job, node, cursor, run_id):
         self.db.update_job(job["id"], state="stopped", cursor=cursor)
-        self.db.event(job["id"], "system", "hệ thống", f"Đã dừng ở {node.get('name') or node.get('id')}")
+        self.db.event(job["id"], "system", "hệ thống", f"Đã tạm dừng ở {node.get('name') or node.get('id')}")
         self.notifier.emit("job.stopped", self.db.job(job["id"]), {"node": node})
 
     def _fail(self, job, node, message: str, pending: list, run_id=None):

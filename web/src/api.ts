@@ -27,7 +27,7 @@ export interface PreviewResult {
   applied?: { cover?: Partial<Cover>; regions?: number; logo?: Partial<LogoCfg> };
 }
 
-export type JobState = "queued" | "running" | "waiting" | "failed" | "stopped" | "done" | "cancelled";
+export type JobState = "queued" | "running" | "pausing" | "waiting" | "failed" | "stopped" | "done" | "cancelled";
 export interface Step {
   node_id: string;
   node_name: string;

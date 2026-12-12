@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Lock, Plus, Search } from "lucide-react";
+import { Lock, Pause, Play, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -23,6 +23,7 @@ export default function JobsPage() {
   const [tab, setTab] = useState<Tab>("open");
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
+  const [updating, setUpdating] = useState<number | null>(null);
   const { data, error, reload } = usePoll(
     () => api.get<{ jobs: Job[]; counts: Record<string, number> }>(`/api/jobs?tab=${tab}&q=${encodeURIComponent(q)}`),
     [tab, q], 3000);
@@ -31,6 +32,18 @@ export default function JobsPage() {
   const counts = data?.counts || {};
   const stat = (s: string) => (tab === "open" ? jobs.filter((j) => j.state === s).length : "—");
   const gates = waiting.data?.jobs || [];
+
+  async function changeJobState(job: Job) {
+    setUpdating(job.id);
+    try {
+      await api.post(`/api/jobs/${job.id}/${job.state === "stopped" ? "resume" : "pause"}`, {});
+      await reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setUpdating(null);
+    }
+  }
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-5 p-6 md:p-8">
@@ -113,6 +126,12 @@ export default function JobsPage() {
                 <TableCell><StepBar job={j} /></TableCell>
                 <TableCell className="whitespace-normal">
                   <StatusBadge tone={j.state} />
+                  {["running", "queued", "stopped"].includes(j.state) && (
+                    <Button className="mt-1 flex" size="sm" variant="ghost" disabled={updating !== null}
+                      onClick={() => changeJobState(j)}>
+                      {j.state === "stopped" ? <><Play /> Tiếp tục</> : <><Pause /> Tạm dừng</>}
+                    </Button>
+                  )}
                   {j.state === "failed" && <div className="mt-1 line-clamp-2 text-xs text-red-700" title={j.error}>{j.error}</div>}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{j.workflow?.name || "—"}</TableCell>
@@ -142,7 +161,7 @@ export function StepBar({ job }: { job: Job }) {
   const steps = job.steps.filter((s) => !s.node_type.startsWith("trigger"));
   const cur = steps.find((s) => s.node_id === job.current_node);
   const text =
-    job.state === "running" && cur ? `${cur.node_name} · ${Math.round(job.progress)}%`
+    ["running", "pausing", "stopped"].includes(job.state) && cur ? `${cur.node_name} · ${Math.round(job.progress)}%`
       : job.state === "waiting" ? `Dừng ở ${steps.find((s) => s.status === "waiting")?.node_name || "cổng duyệt"}`
         : job.state === "queued" ? (steps.length ? "Chờ chạy tiếp" : "Chưa bắt đầu")
           : `${steps.filter((s) => s.status === "done").length} bước xong`;
